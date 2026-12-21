@@ -91,9 +91,26 @@ class GeminiAnalyst:
                 )
             except Exception:  # pragma: no cover - only when google-genai is absent
                 config = None
+                       result["model_calls"] = 1
+
             response = client.models.generate_content(
                 model=self.model, contents=prompt, config=config
             )
+
+            usage = getattr(response, "usage_metadata", None)
+
+            result["usage"] = {
+                "model": self.model,
+                "model_version": getattr(response, "model_version", None),
+                "temperature": 0.2 if config is not None else None,
+                "seed": None,
+                "input_tokens": getattr(usage, "prompt_token_count", None),
+                "output_tokens": getattr(usage, "candidates_token_count", None),
+                "total_tokens": getattr(usage, "total_token_count", None),
+                "model_calls": 1,
+                "external_service": "Google Gemini API"
+            }
+
             parsed = _parse_json(getattr(response, "text", "") or "")
         except Exception as exc:  # network, auth, quota, parse
             result["status"] = "error"
