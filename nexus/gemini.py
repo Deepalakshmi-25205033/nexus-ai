@@ -5,8 +5,9 @@ import json
 import re
 import logging
 
-logger = logging.getLogger(__name__)
 from nexus.masking import mask_text
+
+logger = logging.getLogger(__name__)
 
 
 PROMPT = """You are NEXUS AI, a strictly read-only
@@ -141,7 +142,7 @@ class GeminiAnalyst:
                 getattr(response, "text", "") or ""
             )
 
-               except Exception as exc:
+        except Exception as exc:
             result["status"] = "error"
             result["error"] = self._safe_error(exc)
 
@@ -205,14 +206,14 @@ class GeminiAnalyst:
         message = "{name}: {text}".format(
             name=type(exc).__name__,
             text=str(exc),
-        )[:300]
+        )
 
         if self.api_key:
             message = message.replace(
                 self.api_key, "[REDACTED_SECRET]"
             )
 
-        return mask_text(message)[0]
+        return mask_text(message)[0][:300]
 
 
 def _parse_json(text):
