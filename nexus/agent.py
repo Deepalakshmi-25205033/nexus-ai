@@ -15,6 +15,8 @@ from typing import Callable, List, Optional
 from nexus.config import Settings
 from nexus.db import CaseLog, EvidenceRepository
 from nexus.gemini import GeminiAnalyst
+from nexus.planner import InvestigationPlanner
+from nexus.tools import InvestigationTools
 from nexus.masking import empty_counts, mask_mapping, mask_text, merge_counts
 from nexus.models import AbnormalSignal, DiagnosisInput, EvidenceBundle, EvidenceItem, InvestigationReport
 from nexus.reasoning import _impact, _ratio_like, allowed_evidence_ids, diagnose
@@ -70,6 +72,7 @@ class InvestigationAgent:
             Step("Signal intake", InvestigationAgent._intake),
             Step("Evidence collection (read-only)", InvestigationAgent._collect),
             Step("Sensitive data masking", InvestigationAgent._mask),
+            Step("Autonomous investigation", InvestigationAgent._plan),
             Step("Anomaly check", InvestigationAgent._anomaly),
             Step("Hypothesis scoring and diagnosis", InvestigationAgent._diagnose),
             Step("AI analyst review", InvestigationAgent._review),
@@ -166,6 +169,39 @@ class InvestigationAgent:
         ctx.masking_counts = merge_counts(ctx.masking_counts, counts)
         total = sum(ctx.masking_counts.values())
         return "Masked {t} sensitive value(s) before reasoning, display, storage, and any model call.".format(t=total)
+    
+    def _plan(self, ctx):
+        signal = ctx.clean_signal
+
+        tools = InvestigationTools(
+            self.settings,
+            signal["asset_id"],
+            signal["timestamp"],
+        )
+
+        planner = InvestigationPlanner(
+            api_key=self.settings.gemini_api_key,
+            model=self.settings.gemini_model,
+            max_steps=7,
+        )
+
+        result = planner.run(signal, tools)
+
+        ctx.planner_result = result
+
+        for entry in result["investigation_trace"]:
+            ctx.log(
+                "Investigation: " + entry["tool"],
+                json.dumps(entry),
+            )
+
+        return (
+            "Planner completed with status: "
+            + result["status"]
+            + ". Tool calls: "
+            + str(result["tool_usage"]["tool_call_total"])
+        )
+
 
     def _anomaly(self, ctx):
         s = ctx.clean_signal
