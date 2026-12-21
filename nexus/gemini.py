@@ -1,14 +1,11 @@
-"""Optional Gemini review of a locally diagnosed case.
 
-Gemini only sees masked, retrieved evidence. Its narrative is accepted only when
-every evidence id it cites exists in the retrieved bundle; otherwise the local
-evidence engine result stands on its own.
-"""
+"""Optional Gemini review of a locally diagnosed case."""
 
 import json
 import re
 
 from nexus.masking import mask_text
+
 
 PROMPT = """You are NEXUS AI, a strictly read-only
 incident investigation analyst.
@@ -41,7 +38,7 @@ END UNTRUSTED CASE DATA
 
 
 class GeminiAnalyst:
-    """Thin wrapper over google-genai. A client can be injected for tests."""
+    """Read-only Gemini analysis wrapper."""
 
     def __init__(self, api_key, model, client=None):
         self.api_key = api_key or ""
@@ -64,7 +61,6 @@ class GeminiAnalyst:
         return self._client
 
     def review(self, case_payload, allowed_ids):
-        """Return a review dict. Never raises; failures come back as status='error'."""
         result = {
             "status": "skipped",
             "model": self.model,
@@ -74,14 +70,32 @@ class GeminiAnalyst:
             "concerns": [],
             "next_checks": [],
             "error": None,
+            "model_calls": 0,
+            "usage": {
+                "model": self.model,
+                "model_version": None,
+                "temperature": None,
+                "seed": None,
+                "input_tokens": None,
+                "output_tokens": None,
+                "total_tokens": None,
+                "model_calls": 0,
+                "external_service": "Google Gemini API",
+            },
         }
+
         if not self.enabled:
             result["error"] = "Gemini API key not configured."
             return result
-        prompt = PROMPT.format(case=json.dumps(case_payload, indent=2, default=str))
+
+        prompt = PROMPT.format(
+            case=json.dumps(case_payload, indent=2, default=str)
+        )
+
         try:
             client = self._get_client()
             config = None
+
             try:
                 from google.genai import types
 
@@ -89,72 +103,126 @@ class GeminiAnalyst:
                     temperature=0.2,
                     response_mime_type="application/json",
                 )
-            except Exception:  # pragma: no cover - only when google-genai is absent
+            except Exception:
                 config = None
-                       result["model_calls"] = 1
+
+            result["model_calls"] = 1
+            result["usage"]["model_calls"] = 1
+            result["usage"]["temperature"] = (
+                0.2 if config is not None else None
+            )
 
             response = client.models.generate_content(
-                model=self.model, contents=prompt, config=config
+                model=self.model,
+                contents=prompt,
+                config=config,
             )
 
             usage = getattr(response, "usage_metadata", None)
 
-            result["usage"] = {
-                "model": self.model,
-                "model_version": getattr(response, "model_version", None),
-                "temperature": 0.2 if config is not None else None,
-                "seed": None,
-                "input_tokens": getattr(usage, "prompt_token_count", None),
-                "output_tokens": getattr(usage, "candidates_token_count", None),
-                "total_tokens": getattr(usage, "total_token_count", None),
-                "model_calls": 1,
-                "external_service": "Google Gemini API"
-            }
+            result["usage"].update({
+                "model_version": getattr(
+                    response, "model_version", None
+                ),
+                "input_tokens": getattr(
+                    usage, "prompt_token_count", None
+                ),
+                "output_tokens": getattr(
+                    usage, "candidates_token_count", None
+                ),
+                "total_tokens": getattr(
+                    usage, "total_token_count", None
+                ),
+            })
 
-            parsed = _parse_json(getattr(response, "text", "") or "")
-        except Exception as exc:  # network, auth, quota, parse
+            parsed = _parse_json(
+                getattr(response, "text", "") or ""
+            )
+
+        except Exception as exc:
             result["status"] = "error"
             result["error"] = self._safe_error(exc)
             return result
 
-        cited = [str(item) for item in parsed.get("cited_evidence_ids", []) if str(item).strip()]
+        cited = [
+            str(item)
+            for item in parsed.get("cited_evidence_ids", [])
+            if str(item).strip()
+        ]
+
         unknown = sorted(set(cited) - set(allowed_ids))
         narrative = str(parsed.get("narrative", "")).strip()
+
         if not narrative:
             result["status"] = "rejected"
             result["error"] = "Gemini returned no narrative."
             return result
+
         if unknown:
             result["status"] = "rejected"
-            result["error"] = "Gemini cited evidence ids that were not retrieved: " + ", ".join(unknown)
+            result["error"] = (
+                "Gemini cited evidence ids that were not retrieved: "
+                + ", ".join(unknown)
+            )
             return result
+
         if not cited:
             result["status"] = "rejected"
-            result["error"] = "Gemini did not cite any retrieved evidence."
+            result["error"] = (
+                "Gemini did not cite any retrieved evidence."
+            )
             return result
+
         result.update(
             status="accepted",
             narrative=mask_text(narrative)[0],
             cited_evidence_ids=cited,
-            agrees_with_engine=bool(parsed.get("agrees_with_engine", True)),
-            concerns=[mask_text(str(c))[0] for c in parsed.get("concerns", [])][:6],
-            next_checks=[mask_text(str(c))[0] for c in parsed.get("next_checks", [])][:6],
+            agrees_with_engine=bool(
+                parsed.get("agrees_with_engine", True)
+            ),
+            concerns=[
+                mask_text(str(c))[0]
+                for c in parsed.get("concerns", [])
+            ][:6],
+            next_checks=[
+                mask_text(str(c))[0]
+                for c in parsed.get("next_checks", [])
+            ][:6],
         )
+
         return result
 
     def _safe_error(self, exc):
-        message = "{name}: {text}".format(name=type(exc).__name__, text=str(exc))[:300]
+        message = "{name}: {text}".format(
+            name=type(exc).__name__,
+            text=str(exc),
+        )[:300]
+
         if self.api_key:
-            message = message.replace(self.api_key, "[REDACTED_SECRET]")
+            message = message.replace(
+                self.api_key, "[REDACTED_SECRET]"
+            )
+
         return mask_text(message)[0]
 
 
 def _parse_json(text):
     cleaned = text.strip()
-    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", cleaned, re.S)
+
+    fenced = re.match(
+        r"^```(?:json)?\s*(.*?)\s*```$",
+        cleaned,
+        re.S,
+    )
+
     if fenced:
         cleaned = fenced.group(1)
+
     data = json.loads(cleaned)
+
     if not isinstance(data, dict):
-        raise ValueError("Gemini response is not a JSON object.")
+        raise ValueError(
+            "Gemini response is not a JSON object."
+        )
+
     return data
