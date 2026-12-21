@@ -141,17 +141,17 @@ class GeminiAnalyst:
                 getattr(response, "text", "") or ""
             )
 
-        except Exception as exc:
-    result["status"] = "error"
-    result["error"] = self._safe_error(exc)
+               except Exception as exc:
+            result["status"] = "error"
+            result["error"] = self._safe_error(exc)
 
-    logger.error(
-        "NEXUS Gemini review failed: type=%s status=%s",
-        type(exc).__name__,
-        getattr(exc, "code", "unknown"),
-    )
+            logger.error(
+                "NEXUS Gemini review failed: type=%s status=%s",
+                type(exc).__name__,
+                getattr(exc, "code", "unknown"),
+            )
 
-    return result
+            return result
 
         cited = [
             str(item)
