@@ -15,6 +15,8 @@ from typing import Callable, List, Optional
 from nexus.config import Settings
 from nexus.db import CaseLog, EvidenceRepository
 from nexus.gemini import GeminiAnalyst
+from nexus.planner import InvestigationPlanner
+from nexus.tools import InvestigationTools
 from nexus.masking import empty_counts, mask_mapping, mask_text, merge_counts
 from nexus.models import AbnormalSignal, DiagnosisInput, EvidenceBundle, EvidenceItem, InvestigationReport
 from nexus.reasoning import _impact, _ratio_like, allowed_evidence_ids, diagnose
@@ -42,6 +44,7 @@ class InvestigationContext:
     anomaly: dict = field(default_factory=dict)
     diagnosis: dict = field(default_factory=dict)
     ai_review: dict = field(default_factory=dict)
+    planner_result: dict = field(default_factory=dict)
     report: Optional[InvestigationReport] = None
     markdown: str = ""
     limitations: List[str] = field(default_factory=list)
@@ -70,6 +73,7 @@ class InvestigationAgent:
             Step("Signal intake", InvestigationAgent._intake),
             Step("Evidence collection (read-only)", InvestigationAgent._collect),
             Step("Sensitive data masking", InvestigationAgent._mask),
+            Step("Autonomous investigation", InvestigationAgent._plan),
             Step("Anomaly check", InvestigationAgent._anomaly),
             Step("Hypothesis scoring and diagnosis", InvestigationAgent._diagnose),
             Step("AI analyst review", InvestigationAgent._review),
@@ -166,6 +170,57 @@ class InvestigationAgent:
         ctx.masking_counts = merge_counts(ctx.masking_counts, counts)
         total = sum(ctx.masking_counts.values())
         return "Masked {t} sensitive value(s) before reasoning, display, storage, and any model call.".format(t=total)
+    
+    def _plan(self, ctx):
+        signal = ctx.clean_signal
+
+        tools = InvestigationTools(
+            self.settings,
+            signal["asset_id"],
+            signal["timestamp"],
+        )
+
+        planner = InvestigationPlanner(
+            api_key=self.settings.gemini_api_key,
+            model=self.settings.gemini_model,
+            max_steps=7,
+        )
+
+        result = planner.run(signal, tools)
+
+        ctx.planner_result = result
+        selected_ids = {
+            record["evidence_id"]
+            for record in result["evidence"]
+        }
+
+        selected_items = [
+            item for item in ctx.bundle.items
+            if item.evidence_id in selected_ids
+        ]
+
+        ctx.bundle = EvidenceBundle(
+            items=selected_items,
+            assets=ctx.bundle.assets,
+        )
+
+        if not selected_items:
+            ctx.limitations.append(
+                "The autonomous planner retrieved no usable evidence."
+            )
+        for entry in result["investigation_trace"]:
+            ctx.log(
+                "Investigation: " + entry["tool"],
+                json.dumps(entry),
+            )
+
+        return (
+            "Planner completed with status: "
+            + result["status"]
+            + ". Tool calls: "
+            + str(result["tool_usage"]["tool_call_total"])
+        )
+
 
     def _anomaly(self, ctx):
         s = ctx.clean_signal
@@ -255,7 +310,58 @@ class InvestigationAgent:
         conf = d["confidence"]
         score = conf.score
         explanation = list(conf.explanation)
-        review = ctx.ai_review
+       
+        review = dict(ctx.ai_review)
+
+        planner = ctx.planner_result
+        planner_calls = planner.get("model_calls", 0)
+        planner_tokens = planner.get("known_total_tokens", 0)
+
+        review_calls = review.get("model_calls", 0)
+        review_usage = review.get("usage", {})
+        review_tokens = review_usage.get("total_tokens")
+
+        tokens_complete = (
+            planner.get("token_usage_complete", True)
+            and (
+                review_calls == 0
+                or review_tokens is not None
+            )
+        )
+
+        review["planner"] = {
+            "status": planner.get("status"),
+            "investigation_trace": planner.get(
+                "investigation_trace", []
+            ),
+            "tool_usage": planner.get("tool_usage", {}),
+            "model": planner.get("model"),
+            "model_calls": planner_calls,
+            "known_total_tokens": planner_tokens,
+            "read_only": planner.get("read_only", False),
+        }
+
+        review["usage_summary"] = {
+            "model": self.settings.gemini_model,
+            "planner_model_calls": planner_calls,
+            "review_model_calls": review_calls,
+            "total_model_calls": planner_calls + review_calls,
+            "planner_tool_calls": planner.get(
+                "tool_usage", {}
+            ).get("tool_call_total", 0),
+            "known_total_tokens": (
+                planner_tokens + (review_tokens or 0)
+            ),
+            "token_usage_complete": tokens_complete,
+            "temperature": 0.2,
+            "seed": None,
+            "external_services": (
+                ["Google Gemini API"]
+                if planner_calls + review_calls > 0
+                else []
+            ),
+        }
+
         accepted = review.get("status") == "accepted"
         if accepted and review.get("agrees_with_engine") is False:
             score = round(max(0.15, score - 0.10), 2)
