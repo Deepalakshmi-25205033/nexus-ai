@@ -189,7 +189,25 @@ class InvestigationAgent:
         result = planner.run(signal, tools)
 
         ctx.planner_result = result
+        selected_ids = {
+            record["evidence_id"]
+            for record in result["evidence"]
+        }
 
+        selected_items = [
+            item for item in ctx.bundle.items
+            if item.evidence_id in selected_ids
+        ]
+
+        ctx.bundle = EvidenceBundle(
+            items=selected_items,
+            assets=ctx.bundle.assets,
+        )
+
+        if not selected_items:
+            ctx.limitations.append(
+                "The autonomous planner retrieved no usable evidence."
+            )
         for entry in result["investigation_trace"]:
             ctx.log(
                 "Investigation: " + entry["tool"],
