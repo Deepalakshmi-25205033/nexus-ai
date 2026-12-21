@@ -227,6 +227,55 @@ def render_report(report, markdown, key):
         for i, step in enumerate(report["trace"], start=1):
             st.markdown("**{i}. {n}** — {d}".format(i=i, n=step["name"], d=step["detail"]))
 
+    st.subheader("Autonomous AI investigation")
+
+    planner = review.get("planner", {})
+    usage = review.get("usage_summary", {})
+
+    if planner:
+        st.write("Planner status:", planner.get("status"))
+
+        trace = planner.get("investigation_trace", [])
+
+        if trace:
+            st.dataframe(
+                pd.DataFrame(trace),
+                hide_index=True,
+                width="stretch",
+            )
+    else:
+        st.info("No autonomous planner data available.")
+
+    st.subheader("Model and tool usage")
+
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric(
+        "Model calls",
+        usage.get("total_model_calls", "Unknown"),
+    )
+
+    c2.metric(
+        "Tool calls",
+        usage.get("planner_tool_calls", "Unknown"),
+    )
+
+    c3.metric(
+        "Known tokens",
+        usage.get("known_total_tokens", "Unknown"),
+    )
+
+    st.caption(
+        "Model: " + str(usage.get("model", "Unknown"))
+    )
+
+    if not usage.get("token_usage_complete", False):
+        st.warning("Complete token usage is unavailable.")
+
+    with st.expander("Usage declaration"):
+        st.json(usage)
+
+
     st.subheader("Download report")
     download_buttons(report, markdown, key)
 
