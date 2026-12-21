@@ -1,0 +1,21 @@
+[project]
+name = "nexus-ai"
+version = "1.0.0"
+description = "NEXUS AI - Intelligent Incident Detection and Root Cause Diagnosis Agent (Level 1)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "streamlit>=1.68,<2",
+    "pandas>=2.0",
+    "google-genai>=1.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.vercel]
+entrypoint = "asgi:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
