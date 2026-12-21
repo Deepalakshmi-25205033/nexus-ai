@@ -3,7 +3,9 @@
 
 import json
 import re
+import logging
 
+logger = logging.getLogger(__name__)
 from nexus.masking import mask_text
 
 
@@ -140,9 +142,16 @@ class GeminiAnalyst:
             )
 
         except Exception as exc:
-            result["status"] = "error"
-            result["error"] = self._safe_error(exc)
-            return result
+    result["status"] = "error"
+    result["error"] = self._safe_error(exc)
+
+    logger.error(
+        "NEXUS Gemini review failed: type=%s status=%s",
+        type(exc).__name__,
+        getattr(exc, "code", "unknown"),
+    )
+
+    return result
 
         cited = [
             str(item)
