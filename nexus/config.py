@@ -34,5 +34,9 @@ def load_settings(db_path=None):
         project_root=PROJECT_ROOT,
         db_path=resolved_db,
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+<<<<<<< HEAD
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+=======
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+>>>>>>> f54c8c4 (Update NEXUS AI UI and features)
     )

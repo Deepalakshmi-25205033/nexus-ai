@@ -35,7 +35,11 @@ class InvestigationPlanner:
     def __init__(
         self,
         api_key,
+<<<<<<< HEAD
         model="gemini-2.5-flash",
+=======
+        model="gemini-3.5-flash-lite",
+>>>>>>> f54c8c4 (Update NEXUS AI UI and features)
         max_steps=7,
         client=None,
     ):
