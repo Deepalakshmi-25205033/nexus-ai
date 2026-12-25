@@ -2,6 +2,7 @@
 
 from nexus.db import connect_read_write
 from nexus.masking import mask_text
+from nexus.report import DATA_CLASSIFICATION
 from nexus.timeutil import now_timestamp
 
 UNKNOWN = "UNKNOWN - INSUFFICIENT EVIDENCE"
@@ -63,7 +64,7 @@ def build_plan(report):
     return {
         "case_id": report["case_id"],
         "advisory_only": True,
-        "data_classification": report["data_classification"],
+        "data_classification": DATA_CLASSIFICATION,
         "component": asset,
         "recommendations": [
             {"priority": 1, "action": primary, "why": cause["summary"], "evidence_ids": cited},
@@ -153,7 +154,7 @@ def package_markdown(report, plan, history):
         ("Approval history", ["{created_at} {status} by {reviewer} {comment}".format(**h) for h in history]
          or [STATUSES[0]]),
     ]
-    head = "# Human approval package\n\n**" + report["data_classification"] + "**\n\n"
+    head = "# Human approval package\n\n**" + DATA_CLASSIFICATION + "**\n\n"
     return head + "\n\n".join("## " + title + "\n" + bullets(items) for title, items in sections) + "\n"
 
 
@@ -163,9 +164,10 @@ def package_pdf(markdown):
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Helvetica", size=10)
-    # Core PDF fonts are Latin-1 only.
-    text = markdown.replace("\u2014", "-").replace("**", "")
-    text = text.encode("latin-1", "replace").decode("latin-1")
+    # cp1252 keeps the em dash in the data label.
+    pdf.core_fonts_encoding = "windows-1252"
+    text = markdown.replace("**", "")
+    text = text.encode("cp1252", "replace").decode("cp1252")
     for line in text.split("\n"):
         pdf.multi_cell(0, 5, line or " ", new_x="LMARGIN", new_y="NEXT", wrapmode="CHAR")
     return bytes(pdf.output())

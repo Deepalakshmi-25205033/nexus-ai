@@ -6,10 +6,11 @@ incident, and the investigation code does not read this module to choose an answ
 
 from pathlib import Path
 
+from nexus.scenarios import scenario_rows
 from nexus.config import load_settings
 from nexus.db import SCHEMA, connect_read_write
 
-SYNTHETIC_NOTE = "Synthetic demo record. Not a real facility, person, or incident."
+SYNTHETIC_NOTE = "SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA"
 
 
 def seed_database(path):
@@ -29,6 +30,7 @@ def seed_database(path):
         _insert(connection, "change_records", _changes())
         _insert(connection, "maintenance_windows", _maintenance())
         _insert(connection, "demo_signals", _signals())
+        _add_scenarios(connection)
         connection.commit()
     finally:
         connection.close()
@@ -48,8 +50,25 @@ def ensure_database(path):
         finally:
             connection.close()
         if {"demo_signals", "investigation_cases", "logs"} <= names:
+            connection = connect_read_write(destination)
+            try:
+                _add_scenarios(connection)
+                connection.commit()
+            finally:
+                connection.close()
             return destination
     return seed_database(destination)
+
+
+def _add_scenarios(connection):
+    """Add any missing scenario rows without touching saved cases or approvals."""
+    for table, rows in scenario_rows().items():
+        for row in rows:
+            connection.execute(
+                "INSERT OR IGNORE INTO {t} ({c}) VALUES ({m})".format(
+                    t=table, c=", ".join(row), m=", ".join("?" * len(row))),
+                tuple(row.values()),
+            )
 
 
 def _insert(connection, table, rows):

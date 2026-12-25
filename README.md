@@ -1,6 +1,6 @@
 # NEXUS AI – Intelligent Incident Detection and Root Cause Diagnosis Agent (Level 1)
 
-> **SYNTHETIC DEMO DATA — NOT REAL INCIDENT DATA.** Every asset, log, metric, person, and event in this
+> **SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA.** Every asset, log, metric, person, and event in this
 > project is fictional and labelled synthetic.
 
 NEXUS AI takes an abnormal operational signal (for example "scan failure rate jumped on scanner SCAN-14"),
@@ -179,3 +179,9 @@ You can also enter a manual signal for any asset and time.
 ## Level 2: response planning
 
 After an investigation, the dashboard shows recommendations, rule-based risk, impact, validation, rollback and a human approval record, with Markdown, JSON and PDF downloads. Planning is deterministic and advisory; nothing is executed.
+
+## Synthetic scenarios added for Level 2
+
+SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA
+
+Database connection failure uses `SYN-SIG-POOL`. The other required scenarios are `SYN-SIG-INGEST` (ingestion delay), `SYN-SIG-LATENCY` (API latency), `SYN-SIG-STORAGE` (cloud storage access), `SYN-SIG-MEMORY` (high memory), `SYN-SIG-ETL` (ETL job failure) and `SYN-SIG-DEPEND` (service dependency). Existing databases gain them at startup.

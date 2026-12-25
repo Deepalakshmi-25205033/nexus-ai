@@ -319,7 +319,7 @@ def level2_section(settings, report, key):
         package = package_markdown(report, plan, history)
         st.download_button("Download package (.md)", package, case_id + "-approval.md", key="pm-" + key)
         st.download_button("Download package (.json)",
-                           json.dumps({"report": report, "plan": plan, "approvals": history}, indent=2),
+                           json.dumps({"report": report, "plan": plan, "approvals": history}, indent=2, ensure_ascii=False),
                            case_id + "-approval.json", key="pj-" + key)
         st.download_button("Download package (.pdf)", package_pdf(package), case_id + "-approval.pdf",
                            key="pp-" + key)
@@ -430,7 +430,11 @@ def investigate_tab(settings, presets, assets):
 
 def history_tab(settings):
     with CaseLog(settings.db_path) as log:
-        cases = log.list_cases(limit=100)
+        cases = [
+            {k: v.replace("NOT REAL INCIDENT DATA", "NOT REAL PRODUCTION DATA") if isinstance(v, str) else v
+             for k, v in dict(row).items()}
+            for row in log.list_cases(limit=100)
+        ]
     if not cases:
         st.info("No investigations stored yet. Run one from the Investigate tab.")
         return
