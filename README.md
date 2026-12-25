@@ -185,3 +185,7 @@ After an investigation, the dashboard shows recommendations, rule-based risk, im
 SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA
 
 Database connection failure uses `SYN-SIG-POOL`. The other required scenarios are `SYN-SIG-INGEST` (ingestion delay), `SYN-SIG-LATENCY` (API latency), `SYN-SIG-STORAGE` (cloud storage access), `SYN-SIG-MEMORY` (high memory), `SYN-SIG-ETL` (ETL job failure) and `SYN-SIG-DEPEND` (service dependency). Existing databases gain them at startup.
+
+## Dashboard pages and reports
+
+Pick a page in the sidebar. Run a case in the Investigation Workspace, then choose it on any other page. Each page downloads its own Markdown, JSON and PDF report; Reports and Exports includes the complete approval package. Gemini recommendations need `GEMINI_API_KEY` and are rejected unless every item cites retrieved evidence. The risk matrix is a rule-based rating, not a measured probability.
