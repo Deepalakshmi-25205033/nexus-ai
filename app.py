@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from nexus import __version__
+from nexus.level2 import STATUSES, ApprovalLog, build_plan, package_markdown, package_pdf
 from nexus.agent import InvalidSignalError, InvestigationAgent
 from nexus.config import load_settings
 from nexus.db import EVIDENCE_TABLES, CaseLog, EvidenceRepository
@@ -280,6 +281,50 @@ def render_report(report, markdown, key):
     download_buttons(report, markdown, key)
 
 
+def level2_section(settings, report, key):
+    st.subheader("Response planning (advisory only)")
+    if report["verdict"] and report["root_cause"]["hypothesis_id"] == "insufficient_evidence":
+        st.warning("Evidence is insufficient. Treat this plan as a list of next checks.")
+    plan = build_plan(report)
+    case_id = report["case_id"]
+    log = ApprovalLog(settings.db_path)
+    rec, risk, checks, approval = st.tabs(["Recommendations", "Risk and impact", "Validation and rollback", "Approval"])
+    with rec:
+        st.dataframe(pd.DataFrame(plan["recommendations"]), hide_index=True, width="stretch")
+        for note in plan["limitations"]:
+            st.caption(note)
+    with risk:
+        st.metric("Rule-based risk", "{level} ({score}/12)".format(**plan["risk"]))
+        st.caption(plan["risk"]["method"])
+        st.json({"factors": plan["risk"]["factors"], "impact": plan["impact"]})
+    with checks:
+        st.markdown("**Validation**")
+        for i, step in enumerate(plan["validation"]):
+            st.checkbox(step, key="v-{k}-{i}".format(k=key, i=i))
+        st.markdown("**Rollback considerations**\n\n" + "\n".join("- " + s for s in plan["rollback"]))
+    with approval:
+        st.info("A decision is only recorded. NEXUS never executes an action.")
+        reviewer = st.text_input("Reviewer name", key="who-" + key)
+        status = st.selectbox("Decision", STATUSES, key="st-" + key)
+        comment = st.text_area("Comment", key="cm-" + key)
+        if st.button("Record decision", key="rec-" + key):
+            try:
+                log.record(case_id, status, reviewer, comment)
+            except ValueError as exc:
+                st.error(str(exc))
+        st.write("Current status: **{s}**".format(s=log.status(case_id)))
+        history = log.history(case_id)
+        if history:
+            st.dataframe(pd.DataFrame(history), hide_index=True, width="stretch")
+        package = package_markdown(report, plan, history)
+        st.download_button("Download package (.md)", package, case_id + "-approval.md", key="pm-" + key)
+        st.download_button("Download package (.json)",
+                           json.dumps({"report": report, "plan": plan, "approvals": history}, indent=2),
+                           case_id + "-approval.json", key="pj-" + key)
+        st.download_button("Download package (.pdf)", package_pdf(package), case_id + "-approval.pdf",
+                           key="pp-" + key)
+
+
 def _html(text):
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -380,6 +425,7 @@ def investigate_tab(settings, presets, assets):
     if st.session_state.get("last_report"):
         st.divider()
         render_report(st.session_state["last_report"], st.session_state["last_markdown"], "current")
+        level2_section(settings, st.session_state["last_report"], "current")
 
 
 def history_tab(settings):
@@ -410,6 +456,7 @@ def history_tab(settings):
     chosen = st.selectbox("Open a stored case", [r["case_id"] for r in rows])
     case = next(c for c in cases if c["case_id"] == chosen)
     render_report(json.loads(case["report_json"]), case["report_markdown"], "hist-" + chosen)
+    level2_section(settings, json.loads(case["report_json"]), "hist-" + chosen)
 
 
 def how_it_works_tab():

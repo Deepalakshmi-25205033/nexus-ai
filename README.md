@@ -175,3 +175,7 @@ You can also enter a manual signal for any asset and time.
 - Synthetic data only; the evidence window and dependency scope are fixed.
 - Confidence is capped at 0.92 because records outside the retrieved window are not examined.
 - Gemini output is advisory: it can lower confidence and add a narrative, but cannot introduce evidence.
+
+## Level 2: response planning
+
+After an investigation, the dashboard shows recommendations, rule-based risk, impact, validation, rollback and a human approval record, with Markdown, JSON and PDF downloads. Planning is deterministic and advisory; nothing is executed.
