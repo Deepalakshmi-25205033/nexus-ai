@@ -1,15 +1,13 @@
 """One data model for the 14 pages and their Markdown, JSON and PDF exports."""
 import json
 
-from nexus.level2 import UNKNOWN, package_pdf
+from nexus.level2 import CHECKLIST, UNKNOWN, package_pdf
 from nexus.report import DATA_CLASSIFICATION
 
 PAGES = ("Executive Overview", "Incident Detection Center", "Investigation Workspace", "Root Cause Analysis",
          "Evidence Explorer", "Remediation Recommendation Center", "Risk Analysis Dashboard",
          "Business Impact Analysis", "Validation Planning Center", "Rollback Planning Center",
          "Human Approval Center", "Incident History", "Reports and Exports", "System Configuration")
-CHECKLIST = ("I reviewed the evidence.", "I reviewed risk and impact.", "I reviewed validation and rollback.",
-             "I have authority to approve this for a separate human action.")
 
 
 def edges(report):
@@ -27,16 +25,24 @@ def dependency_dot(report):
     asset = report["signal"]["asset_id"]
     lines = ["digraph G {", "rankdir=LR;", "node [shape=box];",
              q(asset) + " [style=filled, fillcolor=\"#f5b7b1\"];"]
+    nodes = {e["asset_id"] for e in report["evidence"] if e["asset_id"]} - {asset}
+    lines += [q(n) + ";" for n in sorted(nodes)]
     lines += ["{} -> {} [label={}];".format(q(d), q(u), q(i)) for d, u, i in edges(report)]
     return "\n".join(lines + ["}"])
 
 
+def graph_notes(report):
+    links = edges(report)
+    linked = {x for d, u, _ in links for x in (d, u)}
+    nodes = {e["asset_id"] for e in report["evidence"] if e["asset_id"]} | {report["signal"]["asset_id"]}
+    return ["{} depends on {} [{}]".format(d, u, i) for d, u, i in links] + [
+        "{}: no dependency information retrieved".format(n) for n in sorted(nodes - linked)]
+
+
 def ratings(plan):
     """(priority, consequence 1-3, uncertainty 1-3) for the matrix."""
-    f = plan["risk"]["factors"]
-    primary = max(f["disruption"], f["data"])
-    # The alternative has no rating of its own, so it inherits the primary one.
-    return [(r["priority"], primary, f["uncertainty"]) for r in plan["recommendations"]]
+    return [(rec["priority"], max(r["factors"]["disruption"], r["factors"]["data"]), r["factors"]["uncertainty"])
+            for rec, r in zip(plan["recommendations"], plan["option_risks"])]
 
 
 def matrix_html(plan):
@@ -81,30 +87,9 @@ def build_sections(report, plan, history, ai, cases=()):
               "User-facing impact": [UNKNOWN], "Data pipeline impact": [UNKNOWN],
               "Service disruption": ["Severity {}. {}".format(report["severity"], report["severity_explanation"])],
               "Business continuity": [UNKNOWN]}
-    validation = {
-        "Pre-checks": ["Record {} on {}.".format(metric, asset), "Confirm owner and change window."],
-        "Expected state": ["{} at baseline ({}).".format(metric, base)],
-        "Health metrics": ["{}: observed {} {}, baseline {}".format(
-            metric, signal["observed_value"], signal["unit"], base)],
-        "Log verification": ["No new errors on {} or: {}".format(asset, ", ".join(up))],
-        "Service availability": ["{} answers its health check.".format(asset)],
-        "Data integrity": ["Compare record counts before and after; investigate any gap."],
-        "Performance": ["{} stays near baseline; agree the tolerance beforehand.".format(metric)],
-        "Success criteria": ["All checks above pass and the signal does not return."],
-        "Failure conditions": ["Signal persists, new alarm, or data mismatch."],
-        "Monitoring": ["Watch for an owner-agreed period after the change."],
-        "Evidence required": ["Before and after metric readings, log extract, engineer sign-off."]}
-    rollback = {
-        "Triggers": ["A validation check fails or service degrades."],
-        "Previous state": [UNKNOWN + ". Capture before any change."],
-        "Backups": [UNKNOWN + ". Verify before any change."],
-        "Prerequisites": ["Named owner, documented revert steps, access confirmed."],
-        "Risks": ["Rollback may interrupt {} or affect: {}".format(asset, ", ".join(down))],
-        "Data consistency": ["Check writes made between the change and the rollback."],
-        "Verification": ["Repeat all validation checks."],
-        "Escalation": ["Stop and escalate to the asset owner if recovery is unconfirmed."],
-        "Limitations": ["No tested rollback procedure is on record."]}
-    audit = ["{created_at} {status} by {reviewer}: {comment}".format(**h) for h in history] or ["No decisions yet."]
+    validation, rollback = plan["validation_groups"], plan["rollback_groups"]
+    audit = ["{created_at} {status} by {reviewer} (self-declared): {comment} [checklist items: {n}]".format(
+        n=len(h["checklist"]), **h) for h in history] or ["No decisions yet."]
     incident = ["Case: " + report["case_id"], "Generated: " + report["generated_at"], "Asset: " + asset,
                 "Verdict: " + report["verdict"], "Severity: " + report["severity"],
                 "Root cause: " + cause["title"], "Confidence: {:.2f} ({})".format(conf["score"], conf["label"])]
@@ -130,8 +115,9 @@ def build_sections(report, plan, history, ai, cases=()):
             "Prerequisites": ["Named owner, agreed window, current state captured."],
             "Expected outcome": ["{} returns toward {}. Not guaranteed.".format(metric, base)],
             "Limitations": plan["limitations"]},
-        "Risk Analysis Dashboard": {"Risk assessment": risks},
-        "Business Impact Analysis": impact,
+        "Risk Analysis Dashboard": {"Primary action risk": risks, "Alternative action risk": [
+            "{level} ({score}/12) {factors}".format(**plan["option_risks"][1])]},
+        "Business Impact Analysis": {**impact, "Dependency evidence": graph_notes(report)},
         "Validation Planning Center": validation,
         "Rollback Planning Center": rollback,
         "Human Approval Center": {
@@ -144,6 +130,7 @@ def build_sections(report, plan, history, ai, cases=()):
     }
     package = {"Incident": incident, "Evidence": sections["Evidence Explorer"]["Evidence"],
                "Remediation": recs, **ai_block, "Risk": risks,
+               "Alternative risk": sections["Risk Analysis Dashboard"]["Alternative action risk"],
                "Impact": ["{}: {}".format(k, ", ".join(v)) for k, v in impact.items()],
                "Validation": ["{}: {}".format(k, " ".join(v)) for k, v in validation.items()],
                "Rollback": ["{}: {}".format(k, " ".join(v)) for k, v in rollback.items()],

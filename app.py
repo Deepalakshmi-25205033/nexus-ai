@@ -11,6 +11,7 @@ import streamlit as st
 from nexus import __version__
 from nexus.pages import show_page
 from nexus.sections import PAGES
+from nexus.store import sync
 from nexus.agent import InvalidSignalError, InvestigationAgent
 from nexus.config import load_settings
 from nexus.db import EVIDENCE_TABLES, CaseLog, EvidenceRepository
@@ -458,6 +459,7 @@ def main():
     page = st.sidebar.radio("Page", PAGES, index=2, key="page")
     if page == "Investigation Workspace":
         investigate_tab(settings, presets, assets)
+        sync(settings.db_path)
         return
     show_page(page, settings)
     if page == "Incident History":

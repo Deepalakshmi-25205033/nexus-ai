@@ -1,11 +1,21 @@
 """Level 2: advisory planning on top of a Level 1 report. Nothing here touches investigated systems."""
 
+import json
+import os
+
+from nexus.checks import rollback_groups, validation_groups
 from nexus.db import connect_read_write
 from nexus.masking import mask_text
 from nexus.report import DATA_CLASSIFICATION
+from nexus.store import audit, migrate, run
 from nexus.timeutil import now_timestamp
 
 UNKNOWN = "UNKNOWN - INSUFFICIENT EVIDENCE"
+CHECKLIST = ("I reviewed the evidence.", "I reviewed risk and impact.", "I reviewed validation and rollback.",
+             "I have authority to approve this for a separate human action.")
+# (disruption, data risk) of each alternative action, 1-3
+ALT_RATING = {"resource_exhaustion": (3, 2), "upstream_dependency": (2, 3), "recent_change": (1, 1),
+              "local_component_fault": (2, 2)}
 STATUSES = ("Pending Review", "Approved for Human Execution", "Rejected", "Needs Revision")
 
 # hypothesis_id: (primary action, alternative, disruption 1-3, data risk 1-3)
@@ -27,16 +37,15 @@ PLAYBOOK = {
 }
 SEVERITY_POINTS = {"critical": 3, "high": 2, "medium": 1}
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS approval_records (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_id TEXT NOT NULL,
-    status TEXT NOT NULL,
-    reviewer TEXT NOT NULL,
-    comment TEXT NOT NULL,
-    created_at TEXT NOT NULL
-)
-"""
+def _rate(disruption, data, uncertainty, severity, known):
+    factors = {"disruption": disruption, "data": data, "uncertainty": uncertainty, "severity": severity}
+    total = sum(factors.values())
+    level = "High" if total >= 9 else "Medium" if total >= 6 else "Low"
+    return {"score": total, "level": level if known else "UNKNOWN", "factors": factors,
+            "method": "Sum of disruption (1-3), data (1-3), uncertainty (1-3) and severity (0-3). High >= 9, "
+                      "Medium >= 6, else Low; UNKNOWN without supporting evidence. Disruption and data ratings "
+                      "are fixed per action type by rule. Not a measured probability.",
+            "failure_probability": UNKNOWN}
 
 
 def build_plan(report):
@@ -51,10 +60,10 @@ def build_plan(report):
     severity = str(report["severity"]).lower()
 
     uncertainty = 3 if confidence < 0.5 or not supporting else 2 if confidence < 0.75 else 1
-    factors = {"disruption": disruption, "data": data, "uncertainty": uncertainty,
-               "severity": SEVERITY_POINTS.get(severity, 0)}
-    total = sum(factors.values())
-    level = "High" if total >= 9 else "Medium" if total >= 6 else "Low"
+    points = SEVERITY_POINTS.get(severity, 0)
+    ratings = [(disruption, data), ALT_RATING.get(hid, (disruption, data))]
+    risks = [_rate(d, x, uncertainty, points, bool(supporting)) for d, x in ratings]
+    checks, undo = validation_groups(report), rollback_groups(report)
 
     dependencies = [e for e in report["evidence"] if "depend" in e["kind"].lower()]
     limits = ["Actions come from a fixed playbook for this cause type, not from a tested runbook."]
@@ -72,30 +81,15 @@ def build_plan(report):
              "evidence_ids": cited},
         ],
         "limitations": limits,
-        "risk": {"score": total, "level": level, "factors": factors,
-                 "method": "Sum of disruption (1-3), data (1-3), uncertainty (1-3) and severity (0-3). "
-                           "High >= 9, Medium >= 6, else Low. A rule-based rating, not a measured probability.",
-                 "failure_probability": UNKNOWN},
+        "risk": risks[0],
+        "option_risks": risks,
         "impact": {"affected_component": asset,
                    "dependency_evidence": [e["evidence_id"] + ": " + e["detail"] for e in dependencies] or [UNKNOWN],
                    "user_impact": UNKNOWN, "downtime": UNKNOWN},
-        "validation": [
-            "Before: record the current value of {m} on {a}.".format(m=report["signal"]["metric"], a=asset),
-            "Before: confirm a named owner and an agreed change window.",
-            "After: {m} returns to its baseline ({b}).".format(
-                m=report["signal"]["metric"], b=UNKNOWN if report["signal"].get("baseline_value") is None
-                else report["signal"]["baseline_value"]),
-            "After: no new errors in logs for the asset or its dependencies.",
-            "After: check service availability and data integrity, and keep monitoring.",
-            "Fail if the signal persists or a new alarm appears.",
-        ],
-        "rollback": [
-            "Trigger: a validation step fails or service degrades further.",
-            "Previous state: " + UNKNOWN + ". Capture it before any change.",
-            "Backups: " + UNKNOWN + ". Verify them before any change.",
-            "Check data consistency and repeat validation after rolling back.",
-            "Escalate to the asset owner if recovery is not confirmed.",
-        ],
+        "validation_groups": checks,
+        "rollback_groups": undo,
+        "validation": [k + ": " + line for k, lines in checks.items() for line in lines],
+        "rollback": [k + ": " + line for k, lines in undo.items() for line in lines],
     }
 
 
@@ -106,31 +100,30 @@ class ApprovalLog:
         self.db_path = db_path
 
     def _run(self, sql, params=()):
-        connection = connect_read_write(self.db_path)
-        try:
-            with connection:
-                connection.execute(SCHEMA)
-                return connection.execute(sql, params).fetchall()
-        finally:
-            connection.close()
+        migrate(self.db_path)
+        return run(self.db_path, sql, params)
 
     def history(self, case_id):
-        rows = self._run("SELECT status, reviewer, comment, created_at FROM approval_records "
+        rows = self._run("SELECT status, reviewer, comment, created_at, checklist FROM approval_records "
                          "WHERE case_id = ? ORDER BY id", (case_id,))
-        return [dict(zip(("status", "reviewer", "comment", "created_at"), tuple(r))) for r in rows]
+        return [{**r, "checklist": json.loads(r["checklist"])} for r in rows]
 
     def status(self, case_id):
         rows = self.history(case_id)
         return rows[-1]["status"] if rows else STATUSES[0]
 
-    def record(self, case_id, status, reviewer, comment=""):
+    def record(self, case_id, status, reviewer, comment="", checklist=()):
         if status not in STATUSES:
             raise ValueError("Unknown approval status.")
         if not reviewer.strip():
             raise ValueError("Enter the reviewer's name.")
+        if status == "Approved for Human Execution" and set(checklist) != set(CHECKLIST):
+            raise ValueError("Approval needs every checklist item confirmed.")
         clean = mask_text(comment.strip())[0]
-        self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at) "
-                  "VALUES (?, ?, ?, ?, ?)", (case_id, status, reviewer.strip(), clean, now_timestamp()))
+        self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist) "
+                  "VALUES (?, ?, ?, ?, ?, ?)",
+                  (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist))))
+        audit(self.db_path, case_id, "decision: " + status, reviewer.strip(), "identity self-declared")
 
 
 def package_markdown(report, plan, history):
@@ -163,11 +156,16 @@ def package_pdf(markdown):
 
     pdf = FPDF()
     pdf.add_page()
-    pdf.set_font("Helvetica", size=10)
-    # cp1252 keeps the em dash in the data label.
-    pdf.core_fonts_encoding = "windows-1252"
     text = markdown.replace("**", "")
-    text = text.encode("cp1252", "replace").decode("cp1252")
+    font = os.getenv("NEXUS_PDF_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    if os.path.exists(font):
+        pdf.add_font("uni", "", font)
+        pdf.set_font("uni", size=10)
+    else:
+        # Core fonts cover cp1252 only, which still keeps the em dash in the data label.
+        pdf.core_fonts_encoding = "windows-1252"
+        pdf.set_font("Helvetica", size=10)
+        text = text.encode("cp1252", "replace").decode("cp1252")
     for line in text.split("\n"):
         pdf.multi_cell(0, 5, line or " ", new_x="LMARGIN", new_y="NEXT", wrapmode="CHAR")
     return bytes(pdf.output())

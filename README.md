@@ -189,3 +189,7 @@ Database connection failure uses `SYN-SIG-POOL`. The other required scenarios ar
 ## Dashboard pages and reports
 
 Pick a page in the sidebar. Run a case in the Investigation Workspace, then choose it on any other page. Each page downloads its own Markdown, JSON and PDF report; Reports and Exports includes the complete approval package. Gemini recommendations need `GEMINI_API_KEY` and are rejected unless every item cites retrieved evidence. The risk matrix is a rule-based rating, not a measured probability.
+
+## Persistence, approval and risk rules
+
+Level 2 tables are added at startup without altering Level 1 data. Approval is refused unless all four checklist items are recorded; decisions and audit entries are append-only. Reviewer names are self-declared, not authenticated. Risk = disruption + data + uncertainty + severity (High >= 9, Medium >= 6, else Low; UNKNOWN without supporting evidence). PDFs use DejaVu Sans when installed (`packages.txt` installs it on Streamlit Community Cloud) or the font in `NEXUS_PDF_FONT`.

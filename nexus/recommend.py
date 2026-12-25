@@ -38,7 +38,7 @@ def gemini_recommend(settings, report, client=None, wait=2):
             return {"status": "accepted", "items": items, "error": ""}
         except Exception as exc:
             error = analyst._safe_error(exc)
-            if "429" not in error and "503" not in error:
+            if not any(t in error.lower() for t in ("429", "503", "timeout", "timed out")):
                 break
             time.sleep(wait)
     return {"status": "failed", "items": [], "error": error}

@@ -2,8 +2,9 @@ import pytest
 
 from nexus.agent import investigate
 from nexus.db import CaseLog, EvidenceRepository, connect_read_write
-from nexus.level2 import ApprovalLog, build_plan, package_markdown, package_pdf
+from nexus.level2 import CHECKLIST, ApprovalLog, build_plan, package_markdown, package_pdf
 from nexus.scenarios import SCENARIOS
+from nexus.store import sync
 from nexus.seed import ensure_database
 from tests.conftest import to_signal
 
@@ -16,7 +17,7 @@ def _dump(path):
     try:
         names = [r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")]
         return {n: [tuple(r) for r in connection.execute("SELECT * FROM " + n)]
-                for n in names if n not in ("approval_records", "sqlite_sequence")}
+                for n in names if n not in ("approval_records", "audit_logs", "sqlite_sequence")}
     finally:
         connection.close()
 
@@ -29,8 +30,9 @@ def test_full_workflow_stops_at_approval_gate(settings, presets, signal_id, expe
     plan = build_plan(report)
     log = ApprovalLog(settings.db_path)
     assert log.status(report["case_id"]) == "Pending Review"
+    sync(settings.db_path)
     before = _dump(settings.db_path)
-    log.record(report["case_id"], "Approved for Human Execution", "Tester")
+    log.record(report["case_id"], "Approved for Human Execution", "Tester", checklist=CHECKLIST)
     assert _dump(settings.db_path) == before
     package = package_markdown(report, plan, log.history(report["case_id"]))
     assert LABEL in package
