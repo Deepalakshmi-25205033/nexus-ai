@@ -1,6 +1,6 @@
 # NEXUS AI – Intelligent Incident Detection and Root Cause Diagnosis Agent (Level 1)
 
-> **SYNTHETIC DEMO DATA — NOT REAL INCIDENT DATA.** Every asset, log, metric, person, and event in this
+> **SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA.** Every asset, log, metric, person, and event in this
 > project is fictional and labelled synthetic.
 
 NEXUS AI takes an abnormal operational signal (for example "scan failure rate jumped on scanner SCAN-14"),
@@ -175,3 +175,21 @@ You can also enter a manual signal for any asset and time.
 - Synthetic data only; the evidence window and dependency scope are fixed.
 - Confidence is capped at 0.92 because records outside the retrieved window are not examined.
 - Gemini output is advisory: it can lower confidence and add a narrative, but cannot introduce evidence.
+
+## Level 2: response planning
+
+After an investigation, the dashboard shows recommendations, rule-based risk, impact, validation, rollback and a human approval record, with Markdown, JSON and PDF downloads. Planning is deterministic and advisory; nothing is executed.
+
+## Synthetic scenarios added for Level 2
+
+SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA
+
+Database connection failure uses `SYN-SIG-POOL`. The other required scenarios are `SYN-SIG-INGEST` (ingestion delay), `SYN-SIG-LATENCY` (API latency), `SYN-SIG-STORAGE` (cloud storage access), `SYN-SIG-MEMORY` (high memory), `SYN-SIG-ETL` (ETL job failure) and `SYN-SIG-DEPEND` (service dependency). Existing databases gain them at startup.
+
+## Dashboard pages and reports
+
+Pick a page in the sidebar. Run a case in the Investigation Workspace, then choose it on any other page. Each page downloads its own Markdown, JSON and PDF report; Reports and Exports includes the complete approval package. Gemini recommendations need `GEMINI_API_KEY` and are rejected unless every item cites retrieved evidence. The risk matrix is a rule-based rating, not a measured probability.
+
+## Persistence, approval and risk rules
+
+Level 2 tables are added at startup without altering Level 1 data. Approval is refused unless all four checklist items are recorded; decisions and audit entries are append-only. Reviewer names are self-declared, not authenticated. Risk = disruption + data + uncertainty + severity (High >= 9, Medium >= 6, else Low; UNKNOWN without supporting evidence). PDFs use DejaVu Sans when installed (`packages.txt` installs it on Streamlit Community Cloud) or the font in `NEXUS_PDF_FONT`.

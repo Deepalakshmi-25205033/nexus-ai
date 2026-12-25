@@ -9,6 +9,9 @@ import pandas as pd
 import streamlit as st
 
 from nexus import __version__
+from nexus.pages import show_page
+from nexus.sections import PAGES
+from nexus.store import sync
 from nexus.agent import InvalidSignalError, InvestigationAgent
 from nexus.config import load_settings
 from nexus.db import EVIDENCE_TABLES, CaseLog, EvidenceRepository
@@ -287,7 +290,7 @@ def _html(text):
 def sidebar(settings, counts):
     with st.sidebar:
         st.markdown("### NEXUS AI")
-        st.caption("Level 1 · v{v}".format(v=__version__))
+        st.caption("Levels 1 and 2 · v{v}".format(v=__version__))
         st.markdown("#### Analyst mode")
         if settings.gemini_api_key:
             st.success(
@@ -384,7 +387,11 @@ def investigate_tab(settings, presets, assets):
 
 def history_tab(settings):
     with CaseLog(settings.db_path) as log:
-        cases = log.list_cases(limit=100)
+        cases = [
+            {k: v.replace("NOT REAL INCIDENT DATA", "NOT REAL PRODUCTION DATA") if isinstance(v, str) else v
+             for k, v in dict(row).items()}
+            for row in log.list_cases(limit=100)
+        ]
     if not cases:
         st.info("No investigations stored yet. Run one from the Investigate tab.")
         return
@@ -449,12 +456,15 @@ def main():
         "read-only, evidence-backed investigation</div>",
         unsafe_allow_html=True,
     )
-    tab1, tab2, tab3 = st.tabs(["Investigate", "Case history", "How it works"])
-    with tab1:
+    page = st.sidebar.radio("Page", PAGES, index=2, key="page")
+    if page == "Investigation Workspace":
         investigate_tab(settings, presets, assets)
-    with tab2:
+        sync(settings.db_path)
+        return
+    show_page(page, settings)
+    if page == "Incident History":
         history_tab(settings)
-    with tab3:
+    if page == "System Configuration":
         how_it_works_tab()
 
 

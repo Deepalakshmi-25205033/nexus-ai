@@ -2,7 +2,7 @@
 
 from nexus.reasoning import describe_evidence
 
-DATA_CLASSIFICATION = "SYNTHETIC DEMO DATA — NOT REAL INCIDENT DATA"
+DATA_CLASSIFICATION = "SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA"
 
 
 def confidence_label(score):
