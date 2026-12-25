@@ -80,6 +80,15 @@ def show_page(page, settings):
         st.dataframe(pd.DataFrame([{"case": i, "verdict": r["verdict"], "severity": r["severity"]}
                                    for i, r in cases.items()]), hide_index=True, width="stretch")
 
+    if page == "Validation Planning Center":
+        st.subheader("Working checklist (not saved)")
+        for i, step in enumerate(plan["validation"]):
+            st.checkbox(step, key="v-{}-{}".format(case_id, i))
+    if page == "Human Approval Center":
+        package = exports("Complete Human Approval Package", sections["Reports and Exports"], case_id)
+        for column, (ext, data) in zip(st.columns(3), package.items()):
+            column.download_button("Full package " + ext.upper(), data,
+                                   "{}-approval.{}".format(case_id, ext), key="pk-" + ext)
     names = list(sections) if page == "Reports and Exports" else [page]
     if page == "Reports and Exports":
         names = [st.selectbox("Report", names, index=names.index(page), key="which")]
@@ -87,6 +96,7 @@ def show_page(page, settings):
     for title, lines in body.items():
         st.subheader(title)
         st.markdown("\n".join("- " + str(x).replace("\n", " ") for x in lines) or "None.")
-    for column, (ext, data) in zip(st.columns(3), exports(names[0], body, case_id).items()):
+    for column, (ext, data) in zip(st.columns(3), exports("Complete Human Approval Package" if names[0] == "Reports and Exports" else names[0],
+                                                         body, case_id).items()):
         column.download_button("Download " + ext.upper(), data, "{}-{}.{}".format(
             case_id, names[0].lower().replace(" ", "-"), ext), key="dl-" + ext)

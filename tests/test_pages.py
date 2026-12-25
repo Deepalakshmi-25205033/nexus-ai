@@ -54,6 +54,8 @@ def test_every_page_renders(monkeypatch, tmp_path):
     at.radio(key="page").set_value("Remediation Recommendation Center").run()
     at.button(key="ai").click().run()
     assert at.warning
+    at.radio(key="page").set_value("Validation Planning Center").run()
+    assert len(at.checkbox) >= 5
     at.radio(key="page").set_value("Human Approval Center").run()
     at.selectbox(key="decision").select("Approved for Human Execution").run()
     assert at.button(key="record").disabled
