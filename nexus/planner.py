@@ -35,7 +35,7 @@ class InvestigationPlanner:
     def __init__(
         self,
         api_key,
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         max_steps=7,
         client=None,
     ):

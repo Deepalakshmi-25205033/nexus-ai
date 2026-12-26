@@ -94,7 +94,7 @@ Copy `.env.example` to `.env` (only if you do not already have one) and optional
 
 ```
 GEMINI_API_KEY=            # leave empty to use the local evidence-based engine
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 NEXUS_DB_PATH=data/nexus_synthetic.db
 ```
 
@@ -141,7 +141,7 @@ Steps:
 2. In **Settings → Environment Variables** add:
    - `VERCEL_SUPPORT_LARGE_FUNCTIONS` = `1` (Streamlit + pandas + pyarrow is about 400 MB, above the standard function size).
    - `GEMINI_API_KEY` = your key (optional; without it the local evidence engine is used).
-   - `GEMINI_MODEL` = `gemini-2.5-flash` (optional).
+   - `GEMINI_MODEL` = `gemini-3.5-flash-lite` (optional).
 3. Make sure **Settings → Functions → Fluid Compute** is enabled (default for new projects); WebSockets require it.
 4. Redeploy.
 
