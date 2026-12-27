@@ -92,7 +92,7 @@ def show_page(page, settings):
     if page == "Incident Detection Center":
         st.dataframe(pd.DataFrame([{"case": i, "verdict": r["verdict"], "severity": r["severity"]}
                                    for i, r in cases.items()]), hide_index=True, width="stretch")
-
+    
     if page == "Validation Planning Center":
         st.subheader("Working checklist (saved)")
         who = st.text_input("Your name (self-declared)", key="validator")
@@ -101,7 +101,7 @@ def show_page(page, settings):
             st.checkbox(row["text"], value=bool(row["done"]), key=key,
                         on_change=lambda i=row["step"], k=key: set_step(
                             settings.db_path, case_id, i, st.session_state[k], who))
-       if page == "Human Approval Center":
+    if page == "Human Approval Center":
         package = exports(
             "Complete Human Approval Package",
             sections["Reports and Exports"],
@@ -109,9 +109,9 @@ def show_page(page, settings):
         )
 
         mime_types = {
-            "pdf": "application/pdf",
-            "json": "application/json",
             "md": "text/markdown",
+            "json": "application/json",
+            "pdf": "application/pdf",
         }
 
         for column, (ext, data) in zip(
@@ -120,9 +120,9 @@ def show_page(page, settings):
             column.download_button(
                 label="Full package " + ext.upper(),
                 data=data,
-                file_name=f"{case_id}-approval.{ext}",
+                file_name="{}-approval.{}".format(case_id, ext),
                 mime=mime_types.get(ext, "application/octet-stream"),
-                key=f"pk-{case_id}-{ext}",
+                key="pk-" + ext,
                 on_click="ignore",
             )
     names = list(sections) if page == "Reports and Exports" else [page]
