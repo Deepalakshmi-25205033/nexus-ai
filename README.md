@@ -1,4 +1,8 @@
-# NEXUS AI – Intelligent Incident Detection and Root Cause Diagnosis Agent (Level 1)
+# NEXUS AI – Autonomous Incident Intelligence & Human-Gated Remediation Agent (Level 2)
+## Project Links
+
+- GitHub: https://github.com/Deepalakshmi-25205033/nexus-ai
+- Live Demo: https://nexus-ai-jagd.vercel.app
 
 > **SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA.** Every asset, log, metric, person, and event in this
 > project is fictional and labelled synthetic.
@@ -103,8 +107,8 @@ NEXUS_DB_PATH=data/nexus_synthetic.db
 ## Setup and run on Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/alfaiqas69-cmd/NEXUS-AI.git
-cd NEXUS-AI
+git clone https://github.com/Deepalakshmi-25205033/nexus-ai.git
+cd nexus-ai
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -137,7 +141,7 @@ Streamlit serves its own UI and talks to the Python process over a WebSocket (`/
 
 Steps:
 
-1. In Vercel, import `alfaiqas69-cmd/NEXUS-AI`. Leave Framework Preset, Root Directory, and Build/Output commands at their defaults; `vercel.json` sets the framework.
+1. In Vercel, import `Deepalakshmi-25205033/nexus-ai`.. Leave Framework Preset, Root Directory, and Build/Output commands at their defaults; `vercel.json` sets the framework.
 2. In **Settings → Environment Variables** add:
    - `VERCEL_SUPPORT_LARGE_FUNCTIONS` = `1` (Streamlit + pandas + pyarrow is about 400 MB, above the standard function size).
    - `GEMINI_API_KEY` = your key (optional; without it the local evidence engine is used).
@@ -193,3 +197,16 @@ Pick a page in the sidebar. Run a case in the Investigation Workspace, then choo
 ## Persistence, approval and risk rules
 
 Level 2 tables are added at startup without altering Level 1 data. Approval is refused unless all four checklist items are recorded; decisions and audit entries are append-only. Reviewer names are self-declared, not authenticated. Risk = disruption + data + uncertainty + severity (High >= 9, Medium >= 6, else Low; UNKNOWN without supporting evidence). PDFs use DejaVu Sans when installed (`packages.txt` installs it on Streamlit Community Cloud) or the font in `NEXUS_PDF_FONT`.
+## One-Command Startup
+
+After installing the project dependencies, start NEXUS AI using:
+
+```bash
+python -m streamlit run app.py
+```
+
+Open http://localhost:8501.
+
+The synthetic database is initialized automatically.
+A Gemini API key is optional.
+No production infrastructure is modified.
