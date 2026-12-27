@@ -99,12 +99,30 @@ def show_page(page, settings):
             st.checkbox(row["text"], value=bool(row["done"]), key=key,
                         on_change=lambda i=row["step"], k=key: set_step(
                             settings.db_path, case_id, i, st.session_state[k], who))
-    if page == "Human Approval Center":
-        package = exports("Complete Human Approval Package", sections["Reports and Exports"], case_id)
-        for column, (ext, data) in zip(st.columns(3), package.items()):
-            column.download_button("Full package " + ext.upper(), data,
-                                   "{}-approval.{}".format(case_id, ext), key="pk-" + ext,
-                                   on_click=_log_report, args=(settings, case_id, "approval package", ext))
+       if page == "Human Approval Center":
+        package = exports(
+            "Complete Human Approval Package",
+            sections["Reports and Exports"],
+            case_id,
+        )
+
+        mime_types = {
+            "pdf": "application/pdf",
+            "json": "application/json",
+            "md": "text/markdown",
+        }
+
+        for column, (ext, data) in zip(
+            st.columns(3), package.items()
+        ):
+            column.download_button(
+                label="Full package " + ext.upper(),
+                data=data,
+                file_name=f"{case_id}-approval.{ext}",
+                mime=mime_types.get(ext, "application/octet-stream"),
+                key=f"pk-{case_id}-{ext}",
+                on_click="ignore",
+            )
     names = list(sections) if page == "Reports and Exports" else [page]
     if page == "Reports and Exports":
         names = [st.selectbox("Report", names, index=names.index(page), key="which")]
@@ -118,8 +136,32 @@ def show_page(page, settings):
     for title, lines in body.items():
         st.subheader(title)
         st.markdown("\n".join("- " + str(x).replace("\n", " ") for x in lines) or "None.")
-    for column, (ext, data) in zip(st.columns(3), exports("Complete Human Approval Package" if names[0] == "Reports and Exports" else names[0],
-                                                         body, case_id).items()):
-        column.download_button("Download " + ext.upper(), data, "{}-{}.{}".format(
-            case_id, names[0].lower().replace(" ", "-"), ext), key="dl-" + ext,
-                               on_click=_log_report, args=(settings, case_id, names[0], ext))
+        mime_types = {
+        "pdf": "application/pdf",
+        "json": "application/json",
+        "md": "text/markdown",
+    }
+
+    report_name = (
+        "Complete Human Approval Package"
+        if names[0] == "Reports and Exports"
+        else names[0]
+    )
+
+    files = exports(report_name, body, case_id)
+
+    for column, (ext, data) in zip(
+        st.columns(3), files.items()
+    ):
+        column.download_button(
+            label="Download " + ext.upper(),
+            data=data,
+            file_name="{}-{}.{}".format(
+                case_id,
+                names[0].lower().replace(" ", "-"),
+                ext,
+            ),
+            mime=mime_types.get(ext, "application/octet-stream"),
+            key=f"dl-{case_id}-{ext}",
+            on_click="ignore",
+        )
