@@ -7,6 +7,7 @@ import os
 
 from nexus.checks import rollback_groups, validation_groups
 from nexus.db import connect_read_write
+from nexus.features import gate, target
 from nexus.masking import mask_text
 from nexus.report import DATA_CLASSIFICATION
 from nexus.store import audit, migrate, run
@@ -52,6 +53,12 @@ def _rate(disruption, data, uncertainty, severity, known):
 
 def build_plan(report):
     """Deterministic plan. Every statement about the incident comes from the report."""
+    checked = gate(report)
+    component = target(report)
+    if checked["blocked"]:
+        # Only read-only follow-up actions are offered when the evidence is not good enough.
+        report = {**report, "root_cause": {**report["root_cause"], "hypothesis_id": "insufficient_evidence",
+                  "summary": "Evidence gate blocked remediation: " + " ".join(checked["blockers"])}}
     cause = report["root_cause"]
     hid = cause["hypothesis_id"]
     primary, alternative, disruption, data = PLAYBOOK.get(hid, PLAYBOOK["insufficient_evidence"])
@@ -64,7 +71,7 @@ def build_plan(report):
     uncertainty = 3 if confidence < 0.5 or not supporting else 2 if confidence < 0.75 else 1
     points = SEVERITY_POINTS.get(severity, 0)
     ratings = [(disruption, data), ALT_RATING.get(hid, (disruption, data))]
-    risks = [_rate(d, x, uncertainty, points, bool(supporting)) for d, x in ratings]
+    risks = [_rate(d, x, uncertainty, points, bool(supporting) and not checked["blocked"]) for d, x in ratings]
     checks, undo = validation_groups(report), rollback_groups(report)
 
     dependencies = [e for e in report["evidence"] if "depend" in e["kind"].lower()]
@@ -76,7 +83,8 @@ def build_plan(report):
         "case_id": report["case_id"],
         "advisory_only": True,
         "data_classification": DATA_CLASSIFICATION,
-        "component": asset,
+        "component": component,
+        "gate": checked,
         "recommendations": [
             {"priority": 1, "action": primary, "why": cause["summary"], "evidence_ids": cited},
             {"priority": 2, "action": alternative, "why": "Fallback if the primary action is not possible.",
@@ -85,7 +93,7 @@ def build_plan(report):
         "limitations": limits,
         "risk": risks[0],
         "option_risks": risks,
-        "impact": {"affected_component": asset,
+        "impact": {"affected_component": component,
                    "dependency_evidence": [e["evidence_id"] + ": " + e["detail"] for e in dependencies] or [UNKNOWN],
                    "user_impact": UNKNOWN, "downtime": UNKNOWN},
         "validation_groups": checks,
@@ -130,7 +138,7 @@ class ApprovalLog:
         rows = self.history(case_id)
         return rows[-1]["status"] if rows else STATUSES[0]
 
-    def record(self, case_id, status, reviewer, comment="", checklist=(), version="", code=""):
+    def record(self, case_id, status, reviewer, comment="", checklist=(), version="", code="", package=None):
         required = os.getenv("NEXUS_APPROVER_CODE", "")
         if required and not hmac.compare_digest(required.encode(), code.encode()):
             raise ValueError("Approver code is missing or wrong.")
@@ -140,10 +148,15 @@ class ApprovalLog:
             raise ValueError("Enter the reviewer's name.")
         if status == "Approved for Human Execution" and set(checklist) != set(CHECKLIST):
             raise ValueError("Approval needs every checklist item confirmed.")
+        if status == "Approved for Human Execution" and package and package.get("blocked"):
+            raise ValueError("The evidence gate blocks approval of this package.")
         clean = mask_text(comment.strip())[0]
         self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist, package_version) "
                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
                   (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist)), version))
+        if package is not None:
+            self._run("INSERT INTO approval_snapshots (case_id, version, body) VALUES (?, ?, ?)",
+                      (case_id, version, mask_text(json.dumps(package, default=str))[0]))
         audit(self.db_path, case_id, "decision: " + status, reviewer.strip(), "identity self-declared")
 
 

@@ -1,0 +1,449 @@
+diff --git a/nexus/feature_ui.py b/nexus/feature_ui.py
+new file mode 100644
+index 0000000..7a08806
+--- /dev/null
++++ b/nexus/feature_ui.py
+@@ -0,0 +1,91 @@
++"""Streamlit panels for the five integrated features."""
++import json
++
++import pandas as pd
++import streamlit as st
++
++from nexus import features, lab
++from nexus.lab_ui import _dependencies
++from nexus.store import run
++
++
++def _table(rows, empty):
++    if rows:
++        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
++    else:
++        st.info(empty)
++
++
++def show_gate(plan):
++    gate = plan["gate"]
++    if gate["blocked"]:
++        st.error("Evidence gate: BLOCKED. " + " ".join(gate["blockers"]))
++    else:
++        st.success("Evidence gate: passed. Target: {}. Evidence: {}".format(
++            plan["component"], ", ".join(gate["supporting_ids"])))
++    if gate["gaps"]:
++        st.caption("Evidence gaps: " + " ".join(gate["gaps"]))
++
++
++def show_timeline(report, cases):
++    st.subheader("Incident correlation timeline")
++    st.caption("Order and proximity in time do not prove causation.")
++    _table(features.timeline(report), "No timestamped evidence.")
++    st.write("**Related cases (within 24 hours)**")
++    _table(features.related_cases(report, cases), "No related stored case.")
++
++
++def show_impact(settings, plan):
++    st.subheader("Dependency impact simulator (SIMULATED)")
++    deps = _dependencies(settings)
++    assets = sorted({a for pair in deps for a in pair} | {plan["component"]})
++    failed = st.selectbox("Assume this fails", assets, index=assets.index(plan["component"]),
++                          key="sim-" + plan["case_id"])
++    if not any(failed in pair for pair in deps):
++        st.warning("Dependencies for {} are UNKNOWN.".format(failed))
++        return
++    table = lab.what_if(deps, failed)
++    st.metric("Potentially affected downstream", int((table["after"] == "At risk").sum()))
++    st.dataframe(table, hide_index=True, width="stretch")
++    st.caption("Assumes a full failure that spreads along every recorded synthetic dependency. "
++               "Missing links are unknown. This is not observed production impact.")
++
++
++def show_validation(report, plan):
++    st.subheader("Remediation validation simulator (SIMULATED)")
++    base = report["signal"].get("baseline_value")
++    st.write("Baseline: {}. Current: {}.".format("UNKNOWN" if base is None else base,
++                                               report["signal"]["observed_value"]))
++    if plan["gate"]["blocked"]:
++        st.info("NOT VERIFIED: there is no remediation to validate while the evidence gate is blocked.")
++        return
++    case = report["case_id"]
++    pick = st.selectbox("Recommendation", [r["action"] for r in plan["recommendations"]], key="vr-" + case)
++    key = case + pick
++    text = st.text_input("Hypothetical readings after the change (comma separated)", key="rd-" + key)
++    try:
++        readings = [float(x) for x in text.split(",") if x.strip()]
++    except ValueError:
++        readings = []
++        st.error("Readings must be numbers.")
++    choices = {"Not checked": None, "Yes": True, "No": False}
++    recurs = st.radio("Does the error recur?", list(choices), key="er-" + key, horizontal=True)
++    healthy = st.radio("Are dependencies healthy?", list(choices), key="dp-" + key, horizontal=True)
++    results = features.simulate_validation(report, readings, choices[recurs], choices[healthy])
++    _table(results, "")
++    if any(r["result"] == "FAIL" for r in results):
++        st.warning("A simulated check failed: a rollback trigger would apply.")
++    st.write("Rollback readiness: **NOT VERIFIED** (previous configuration and backup are UNKNOWN).")
++
++
++def show_comparison(settings, case_id, current):
++    st.subheader("Approval audit comparison")
++    rows = run(settings.db_path, "SELECT id, version, body FROM approval_snapshots WHERE case_id = ? "
++                                 "ORDER BY id", (case_id,))
++    if not rows:
++        st.info("No earlier package saved. Decisions made before this upgrade cannot be compared.")
++        return
++    labels = {"#{} version {}".format(r["id"], r["version"]): r for r in rows}
++    old = labels[st.selectbox("Compare current package with", list(labels), index=len(labels) - 1,
++                              key="cmp-" + case_id)]
++    _table(features.compare_packages(json.loads(old["body"]), current), "No differences.")
+diff --git a/nexus/features.py b/nexus/features.py
+new file mode 100644
+index 0000000..08962a4
+--- /dev/null
++++ b/nexus/features.py
+@@ -0,0 +1,92 @@
++"""Evidence gate, correlation timeline, validation simulation and package comparison. All read-only."""
++from nexus.reasoning import _furthest
++from nexus.timeutil import parse_timestamp
++
++RECORDS = ("log", "metric", "event", "change", "maintenance")
++
++
++def gate(report):
++    """Decide whether the evidence supports remediation planning, and list the gaps."""
++    cause = report["root_cause"]
++    by_id = {e["evidence_id"]: e for e in report.get("evidence", [])}
++    cited = [by_id[i] for i in cause.get("evidence_ids") or [] if i in by_id]
++    support = [e for e in cited if e["kind"] in RECORDS]
++    blockers = []
++    if cause["hypothesis_id"] == "insufficient_evidence" or "insufficient" in str(report.get("verdict")):
++        blockers.append("The investigation is inconclusive.")
++    if not support:
++        blockers.append("No retrieved operational record supports the root cause.")
++    if str(report["signal"].get("source", "")).startswith("NAB"):
++        blockers.append("NAB time-series data alone cannot establish an operational root cause.")
++    present = {e["kind"] for e in by_id.values()}
++    gaps = ["No {} records retrieved (UNKNOWN).".format(k) for k in ("log", "metric", "event", "change")
++            if k not in present]
++    return {"blocked": bool(blockers), "blockers": blockers, "gaps": gaps,
++            "supporting_ids": [e["evidence_id"] for e in support]}
++
++
++def target(report):
++    """Most upstream asset among the cited records, using retrieved dependencies only."""
++    graph = {}
++    for e in report.get("evidence", []):
++        a = e.get("attributes") or {}
++        if e["kind"] == "dependency":
++            graph.setdefault(a.get("downstream_asset_id"), set()).add(a.get("upstream_asset_id"))
++    cited = set(report["root_cause"].get("evidence_ids") or [])
++    assets = {e["asset_id"] for e in report.get("evidence", [])
++              if e["evidence_id"] in cited and e["kind"] in RECORDS}
++    found = _furthest(assets, graph) if assets else []
++    return found[0] if len(found) == 1 else report["signal"]["asset_id"]
++
++
++def timeline(report):
++    return [{"time": r["timestamp"], "source": r["kind"], "asset": r["asset_id"], "evidence": r["evidence_id"],
++             "relation": "Cited in diagnosis" if r["in_causal_chain"] else "Time correlation only",
++             "detail": r["description"]} for r in report.get("timeline", [])]
++
++
++def related_cases(report, cases, hours=24):
++    """Other stored cases close in time that share evidence or an asset. Not proof of causation."""
++    ids = {e["evidence_id"] for e in report["evidence"]}
++    assets = {e["asset_id"] for e in report["evidence"] if e["asset_id"]}
++    now = parse_timestamp(report["signal"]["timestamp"])
++    rows = []
++    for case_id, other in cases.items():
++        if case_id == report["case_id"]:
++            continue
++        apart = abs((parse_timestamp(other["signal"]["timestamp"]) - now).total_seconds()) / 3600
++        shared = sorted(ids & {e["evidence_id"] for e in other["evidence"]})
++        if apart <= hours and (shared or other["signal"]["asset_id"] in assets):
++            rows.append({"case": case_id, "asset": other["signal"]["asset_id"], "hours_apart": round(apart, 2),
++                         "shared_evidence": ", ".join(shared) or "none",
++                         "same_signal": other["signal"].get("label") == report["signal"].get("label")})
++    return rows
++
++
++def simulate_validation(report, readings, error_recurs=None, dependencies_ok=None):
++    """Judge HYPOTHETICAL post-change observations. Anything not supplied is NOT VERIFIED."""
++    s = report["signal"]
++    base, seen = s.get("baseline_value"), s["observed_value"]
++    metric = "NOT VERIFIED"
++    if base is not None and seen != base and len(readings) >= 3:
++        ok = all(r <= base if seen > base else r >= base for r in readings[-3:])
++        metric = "PASS" if ok else "FAIL"
++
++    def state(value, good):
++        return "NOT VERIFIED" if value is None else "PASS" if value is good else "FAIL"
++
++    return [{"check": "{} back to baseline for 3 readings".format(s["metric"]), "result": metric},
++            {"check": "Logged error does not recur", "result": state(error_recurs, False)},
++            {"check": "Dependencies healthy", "result": state(dependencies_ok, True)}]
++
++
++def compare_packages(old, new):
++    rows = []
++    for key in ("recommendations", "risk", "validation", "rollback"):
++        a, b = old.get(key), new.get(key)
++        if a != b:
++            lines_a = [str(x) for x in (a if isinstance(a, list) else [a])]
++            lines_b = [str(x) for x in (b if isinstance(b, list) else [b])]
++            rows.append({"section": key, "removed": "; ".join(x for x in lines_a if x not in lines_b),
++                         "added": "; ".join(x for x in lines_b if x not in lines_a)})
++    return rows
+diff --git a/nexus/level2.py b/nexus/level2.py
+index 16d4102..ba96ea3 100644
+--- a/nexus/level2.py
++++ b/nexus/level2.py
+@@ -7,6 +7,7 @@ import os
+ 
+ from nexus.checks import rollback_groups, validation_groups
+ from nexus.db import connect_read_write
++from nexus.features import gate, target
+ from nexus.masking import mask_text
+ from nexus.report import DATA_CLASSIFICATION
+ from nexus.store import audit, migrate, run
+@@ -52,6 +53,12 @@ def _rate(disruption, data, uncertainty, severity, known):
+ 
+ def build_plan(report):
+     """Deterministic plan. Every statement about the incident comes from the report."""
++    checked = gate(report)
++    component = target(report)
++    if checked["blocked"]:
++        # Only read-only follow-up actions are offered when the evidence is not good enough.
++        report = {**report, "root_cause": {**report["root_cause"], "hypothesis_id": "insufficient_evidence",
++                  "summary": "Evidence gate blocked remediation: " + " ".join(checked["blockers"])}}
+     cause = report["root_cause"]
+     hid = cause["hypothesis_id"]
+     primary, alternative, disruption, data = PLAYBOOK.get(hid, PLAYBOOK["insufficient_evidence"])
+@@ -64,7 +71,7 @@ def build_plan(report):
+     uncertainty = 3 if confidence < 0.5 or not supporting else 2 if confidence < 0.75 else 1
+     points = SEVERITY_POINTS.get(severity, 0)
+     ratings = [(disruption, data), ALT_RATING.get(hid, (disruption, data))]
+-    risks = [_rate(d, x, uncertainty, points, bool(supporting)) for d, x in ratings]
++    risks = [_rate(d, x, uncertainty, points, bool(supporting) and not checked["blocked"]) for d, x in ratings]
+     checks, undo = validation_groups(report), rollback_groups(report)
+ 
+     dependencies = [e for e in report["evidence"] if "depend" in e["kind"].lower()]
+@@ -76,7 +83,8 @@ def build_plan(report):
+         "case_id": report["case_id"],
+         "advisory_only": True,
+         "data_classification": DATA_CLASSIFICATION,
+-        "component": asset,
++        "component": component,
++        "gate": checked,
+         "recommendations": [
+             {"priority": 1, "action": primary, "why": cause["summary"], "evidence_ids": cited},
+             {"priority": 2, "action": alternative, "why": "Fallback if the primary action is not possible.",
+@@ -85,7 +93,7 @@ def build_plan(report):
+         "limitations": limits,
+         "risk": risks[0],
+         "option_risks": risks,
+-        "impact": {"affected_component": asset,
++        "impact": {"affected_component": component,
+                    "dependency_evidence": [e["evidence_id"] + ": " + e["detail"] for e in dependencies] or [UNKNOWN],
+                    "user_impact": UNKNOWN, "downtime": UNKNOWN},
+         "validation_groups": checks,
+@@ -130,7 +138,7 @@ class ApprovalLog:
+         rows = self.history(case_id)
+         return rows[-1]["status"] if rows else STATUSES[0]
+ 
+-    def record(self, case_id, status, reviewer, comment="", checklist=(), version="", code=""):
++    def record(self, case_id, status, reviewer, comment="", checklist=(), version="", code="", package=None):
+         required = os.getenv("NEXUS_APPROVER_CODE", "")
+         if required and not hmac.compare_digest(required.encode(), code.encode()):
+             raise ValueError("Approver code is missing or wrong.")
+@@ -140,10 +148,15 @@ class ApprovalLog:
+             raise ValueError("Enter the reviewer's name.")
+         if status == "Approved for Human Execution" and set(checklist) != set(CHECKLIST):
+             raise ValueError("Approval needs every checklist item confirmed.")
++        if status == "Approved for Human Execution" and package and package.get("blocked"):
++            raise ValueError("The evidence gate blocks approval of this package.")
+         clean = mask_text(comment.strip())[0]
+         self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist, package_version) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist)), version))
++        if package is not None:
++            self._run("INSERT INTO approval_snapshots (case_id, version, body) VALUES (?, ?, ?)",
++                      (case_id, version, mask_text(json.dumps(package, default=str))[0]))
+         audit(self.db_path, case_id, "decision: " + status, reviewer.strip(), "identity self-declared")
+ 
+ 
+diff --git a/nexus/pages.py b/nexus/pages.py
+index a5b469f..254d638 100644
+--- a/nexus/pages.py
++++ b/nexus/pages.py
+@@ -8,6 +8,7 @@ import html
+ import pandas as pd
+ import streamlit as st
+ 
++from nexus import feature_ui
+ from nexus.db import CaseLog
+ from nexus.level2 import (
+     STATUSES,
+@@ -133,7 +134,9 @@ def show_page(page, settings):
+ 
+     if page == "Remediation Recommendation Center":
+ 
+-        if st.button("Generate Gemini recommendations", key="ai"):
++        feature_ui.show_gate(plan)
++
++        if st.button("Generate Gemini recommendations", key="ai", disabled=plan["gate"]["blocked"]):
+ 
+             with st.spinner("Asking Gemini..."):
+                 result = gemini_recommend(settings, report)
+@@ -158,8 +161,13 @@ def show_page(page, settings):
+             width="stretch",
+         )
+ 
++    snapshot = {k: plan[k] for k in ("recommendations", "risk", "validation", "rollback")}
++    snapshot["blocked"] = plan["gate"]["blocked"]
++
+     if page == "Human Approval Center":
+ 
++        feature_ui.show_gate(plan)
++
+         ticked = [
+             st.checkbox(c, key="ck-{}-{}".format(case_id, i))
+             for i, c in enumerate(CHECKLIST)
+@@ -186,7 +194,7 @@ def show_page(page, settings):
+ 
+         blocked = (
+             status == "Approved for Human Execution"
+-            and not all(ticked)
++            and (not all(ticked) or plan["gate"]["blocked"])
+         )
+ 
+         if blocked:
+@@ -206,11 +214,21 @@ def show_page(page, settings):
+                     [c for c, on in zip(CHECKLIST, ticked) if on],
+                     plan["package_version"],
+                     code,
++                    snapshot,
+                 )
+ 
+             except ValueError as exc:
+                 st.error(str(exc))
+ 
++    if page == "Incident History":
++        feature_ui.show_timeline(report, cases)
++    if page == "Business Impact Analysis":
++        feature_ui.show_impact(settings, plan)
++    if page == "Validation Planning Center":
++        feature_ui.show_validation(report, plan)
++    if page == "Human Approval Center":
++        feature_ui.show_comparison(settings, case_id, snapshot)
++
+     sections = build_sections(
+         report,
+         plan,
+diff --git a/nexus/sections.py b/nexus/sections.py
+index 0a1a25c..f291920 100644
+--- a/nexus/sections.py
++++ b/nexus/sections.py
+@@ -77,6 +77,9 @@ def build_sections(report, plan, history, ai, cases=()):
+         r["priority"], r["action"], r["why"], ", ".join(r["evidence_ids"]) or "none")
+         for r in plan["recommendations"]]
+     ai_lines = [" | ".join("{}: {}".format(k, v) for k, v in item.items()) for item in ai["items"]]
++    if plan["gate"]["blocked"]:
++        ai_lines = []
++    gate_lines = (["BLOCKED: " + b for b in plan["gate"]["blockers"]] or ["Passed"]) + plan["gate"]["gaps"]
+     f = risk["factors"]
+     risks = ["Overall: {} ({}/12). {}".format(risk["level"], risk["score"], risk["method"]),
+              "Operational / availability (disruption): {}/3".format(f["disruption"]),
+@@ -159,6 +162,8 @@ def build_sections(report, plan, history, ai, cases=()):
+ 
+         "Dependency evidence": graph_notes(report),
+ 
++        "Evidence gate": gate_lines,
++
+         "Remediation": recs,
+ 
+         **ai_block,
+diff --git a/nexus/store.py b/nexus/store.py
+index 04429e9..afa233c 100644
+--- a/nexus/store.py
++++ b/nexus/store.py
+@@ -42,7 +42,9 @@ def migrate(path):
+         run(path, "ALTER TABLE approval_records ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]'")
+     if "package_version" not in [c["name"] for c in run(path, "PRAGMA table_info(approval_records)")]:
+         run(path, "ALTER TABLE approval_records ADD COLUMN package_version TEXT NOT NULL DEFAULT ''")
+-    for table in ("approval_records", "audit_logs"):
++    run(path, "CREATE TABLE IF NOT EXISTS approval_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, "
++              "case_id TEXT NOT NULL, version TEXT NOT NULL, body TEXT NOT NULL)")
++    for table in ("approval_records", "audit_logs", "approval_snapshots"):
+         for verb in ("UPDATE", "DELETE"):
+             run(path, "CREATE TRIGGER IF NOT EXISTS keep_{0}_{1} BEFORE {1} ON {0} "
+                       "BEGIN SELECT RAISE(ABORT, 'history is append-only'); END".format(table, verb))
+diff --git a/tests/test_features.py b/tests/test_features.py
+new file mode 100644
+index 0000000..e47bf15
+--- /dev/null
++++ b/tests/test_features.py
+@@ -0,0 +1,64 @@
++import sqlite3
++
++import pytest
++
++from nexus import features
++from nexus.agent import investigate
++from nexus.level2 import CHECKLIST, ApprovalLog, build_plan
++from nexus.store import run
++from tests.conftest import to_signal
++
++APPROVED = "Approved for Human Execution"
++
++
++def test_gate_target_timeline_and_validation(settings, presets):
++    report, _ = investigate(settings, to_signal(presets["SYN-SIG-POOL"]))
++    plan = build_plan(report)
++    assert not plan["gate"]["blocked"] and plan["component"] == "DB-01"
++    assert {r["relation"] for r in features.timeline(report)} <= {"Cited in diagnosis", "Time correlation only"}
++    base = report["signal"]["baseline_value"]
++    assert features.simulate_validation(report, [base] * 3)[0]["result"] == "PASS"
++    assert features.simulate_validation(report, [report["signal"]["observed_value"]] * 3)[0]["result"] == "FAIL"
++    assert {r["result"] for r in features.simulate_validation(report, [])} == {"NOT VERIFIED"}
++    again, _ = investigate(settings, to_signal(presets["SYN-SIG-POOL"]))
++    assert features.related_cases(report, {again["case_id"]: again})[0]["same_signal"]
++
++
++def test_weak_and_nab_evidence_are_blocked(settings, presets):
++    weak, _ = investigate(settings, to_signal(presets["SYN-SIG-WEAK"]))
++    assert build_plan(weak)["gate"]["blocked"] and build_plan(weak)["risk"]["level"] == "UNKNOWN"
++    nab, _ = investigate(settings, to_signal(presets["SYN-SIG-POOL"]))
++    nab["signal"]["source"] = "NAB public dataset"
++    assert build_plan(nab)["gate"]["blocked"]
++
++
++def test_audit_snapshots_compare_and_are_append_only(db_path):
++    log = ApprovalLog(db_path)
++    with pytest.raises(ValueError):
++        log.record("c", APPROVED, "A", checklist=CHECKLIST, package={"blocked": True})
++    log.record("c", "Rejected", "A", version="v1", package={"risk": "Low"})
++    assert features.compare_packages({"risk": "Low"}, {"risk": "High"})[0]["added"] == "High"
++    with pytest.raises(sqlite3.DatabaseError):
++        run(db_path, "DELETE FROM approval_snapshots")
++
++
++def test_blocked_case_renders_and_cannot_be_approved(monkeypatch, tmp_path, presets):
++    from streamlit.testing.v1 import AppTest
++    from tests.test_app import APP
++
++    monkeypatch.setenv("NEXUS_DB_PATH", str(tmp_path / "w.db"))
++    monkeypatch.setenv("GEMINI_API_KEY", "")
++    at = AppTest.from_file(APP, default_timeout=60).run()
++    row = presets["SYN-SIG-WEAK"]
++    label = next(o for o in at.selectbox(key="preset").options if o.startswith(row["signal_id"]))
++    at.selectbox(key="preset").select(label).run()
++    next(b for b in at.button if b.label == "Run read-only investigation").click().run()
++    for page in ("Incident History", "Business Impact Analysis", "Validation Planning Center",
++                 "Remediation Recommendation Center", "Human Approval Center"):
++        at.radio(key="page").set_value(page).run()
++        assert not at.exception, page
++    at.selectbox(key="decision").select(APPROVED).run()
++    for box in at.checkbox:
++        box.check()
++    at.run()
++    assert at.button(key="record").disabled

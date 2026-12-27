@@ -42,7 +42,9 @@ def migrate(path):
         run(path, "ALTER TABLE approval_records ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]'")
     if "package_version" not in [c["name"] for c in run(path, "PRAGMA table_info(approval_records)")]:
         run(path, "ALTER TABLE approval_records ADD COLUMN package_version TEXT NOT NULL DEFAULT ''")
-    for table in ("approval_records", "audit_logs"):
+    run(path, "CREATE TABLE IF NOT EXISTS approval_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "case_id TEXT NOT NULL, version TEXT NOT NULL, body TEXT NOT NULL)")
+    for table in ("approval_records", "audit_logs", "approval_snapshots"):
         for verb in ("UPDATE", "DELETE"):
             run(path, "CREATE TRIGGER IF NOT EXISTS keep_{0}_{1} BEFORE {1} ON {0} "
                       "BEGIN SELECT RAISE(ABORT, 'history is append-only'); END".format(table, verb))

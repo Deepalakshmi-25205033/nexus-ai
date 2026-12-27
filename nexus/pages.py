@@ -8,6 +8,7 @@ import html
 import pandas as pd
 import streamlit as st
 
+from nexus import feature_ui
 from nexus.db import CaseLog
 from nexus.level2 import (
     STATUSES,
@@ -133,7 +134,9 @@ def show_page(page, settings):
 
     if page == "Remediation Recommendation Center":
 
-        if st.button("Generate Gemini recommendations", key="ai"):
+        feature_ui.show_gate(plan)
+
+        if st.button("Generate Gemini recommendations", key="ai", disabled=plan["gate"]["blocked"]):
 
             with st.spinner("Asking Gemini..."):
                 result = gemini_recommend(settings, report)
@@ -158,7 +161,12 @@ def show_page(page, settings):
             width="stretch",
         )
 
+    snapshot = {k: plan[k] for k in ("recommendations", "risk", "validation", "rollback")}
+    snapshot["blocked"] = plan["gate"]["blocked"]
+
     if page == "Human Approval Center":
+
+        feature_ui.show_gate(plan)
 
         ticked = [
             st.checkbox(c, key="ck-{}-{}".format(case_id, i))
@@ -186,7 +194,7 @@ def show_page(page, settings):
 
         blocked = (
             status == "Approved for Human Execution"
-            and not all(ticked)
+            and (not all(ticked) or plan["gate"]["blocked"])
         )
 
         if blocked:
@@ -206,10 +214,20 @@ def show_page(page, settings):
                     [c for c, on in zip(CHECKLIST, ticked) if on],
                     plan["package_version"],
                     code,
+                    snapshot,
                 )
 
             except ValueError as exc:
                 st.error(str(exc))
+
+    if page == "Incident History":
+        feature_ui.show_timeline(report, cases)
+    if page == "Business Impact Analysis":
+        feature_ui.show_impact(settings, plan)
+    if page == "Validation Planning Center":
+        feature_ui.show_validation(report, plan)
+    if page == "Human Approval Center":
+        feature_ui.show_comparison(settings, case_id, snapshot)
 
     sections = build_sections(
         report,

@@ -77,6 +77,9 @@ def build_sections(report, plan, history, ai, cases=()):
         r["priority"], r["action"], r["why"], ", ".join(r["evidence_ids"]) or "none")
         for r in plan["recommendations"]]
     ai_lines = [" | ".join("{}: {}".format(k, v) for k, v in item.items()) for item in ai["items"]]
+    if plan["gate"]["blocked"]:
+        ai_lines = []
+    gate_lines = (["BLOCKED: " + b for b in plan["gate"]["blockers"]] or ["Passed"]) + plan["gate"]["gaps"]
     f = risk["factors"]
     risks = ["Overall: {} ({}/12). {}".format(risk["level"], risk["score"], risk["method"]),
              "Operational / availability (disruption): {}/3".format(f["disruption"]),
@@ -158,6 +161,8 @@ def build_sections(report, plan, history, ai, cases=()):
         "Evidence": sections["Evidence Explorer"]["Evidence"],
 
         "Dependency evidence": graph_notes(report),
+
+        "Evidence gate": gate_lines,
 
         "Remediation": recs,
 
