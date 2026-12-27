@@ -11,7 +11,8 @@ def test_dashboard_runs_an_investigation(monkeypatch, tmp_path):
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()
     assert not at.exception
-    assert "SYNTHETIC DEMO DATA" in "".join(m.value for m in at.markdown)
+    assert "SYNTHETIC & PUBLIC DATASET ANALYSIS" in "".join(m.value for m in at.markdown)
+    assert "NOT LIVE PRODUCTION DATA" in "".join(m.value for m in at.markdown)
     at.selectbox(key="preset").select("SYN-SIG-POOL · SCAN-14 · scan_failure_rate").run()
     assert at.text_input(key="f_metric").value == "scan_failure_rate"
     submit = [b for b in at.button if b.label == "Run read-only investigation"][0]
