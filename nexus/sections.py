@@ -130,15 +130,66 @@ def build_sections(report, plan, history, ai, cases=()):
         "System Configuration": {"Safety": ["Investigated systems are read-only.",
                                             "No automatic remediation or rollback."]},
     }
-    package = {"Incident": incident, "Evidence": sections["Evidence Explorer"]["Evidence"],
-               "Remediation": recs, **ai_block, "Risk": risks,
-               "Alternative risk": sections["Risk Analysis Dashboard"]["Alternative action risk"],
-               "Impact": ["{}: {}".format(k, ", ".join(v)) for k, v in impact.items()],
-               "Validation": ["{}: {}".format(k, " ".join(v)) for k, v in validation.items()],
-               "Rollback": ["{}: {}".format(k, " ".join(v)) for k, v in rollback.items()],
-               **sections["Human Approval Center"]}
+    
+    package = {
+        "Incident": incident,
+        "Signal details": sections["Incident Detection Center"]["Signal"],
+        "Detection and severity": sections["Incident Detection Center"]["Detection"],
+        "Anomaly assessment": sections["Incident Detection Center"]["Anomaly"],
+
+        "Root cause diagnosis": [
+            cause["title"],
+            cause["summary"],
+        ],
+
+        "Causal chain": [
+            json.dumps(c, ensure_ascii=False, default=str)
+            for c in report["causal_chain"]
+        ],
+
+        "Confidence explanation": conf["explanation"],
+
+        "Hypotheses ruled out": sections["Root Cause Analysis"]["Ruled out"],
+
+        "Incident timeline": sections["Investigation Workspace"]["Timeline"],
+
+        "Investigation reasoning trace": sections["Investigation Workspace"]["Trace"],
+
+        "Evidence": sections["Evidence Explorer"]["Evidence"],
+
+        "Dependency evidence": graph_notes(report),
+
+        "Remediation": recs,
+
+        **ai_block,
+
+        "Risk": risks,
+
+        "Alternative risk": sections["Risk Analysis Dashboard"]["Alternative action risk"],
+
+        "Impact": [
+            "{}: {}".format(k, ", ".join(v))
+            for k, v in impact.items()
+        ],
+
+        "Validation": [
+            "{}: {}".format(k, " ".join(v))
+            for k, v in validation.items()
+        ],
+
+        "Rollback": [
+            "{}: {}".format(k, " ".join(v))
+            for k, v in rollback.items()
+        ],
+
+        "Limitations": plan["limitations"],
+
+        **sections["Human Approval Center"],
+    }
+
     sections["Reports and Exports"] = package
     return sections
+
 
 
 def to_markdown(name, body, case_id):
