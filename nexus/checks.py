@@ -46,27 +46,118 @@ def validation_groups(report):
 
 
 def rollback_groups(report):
-    s, hid = report["signal"], report["root_cause"]["hypothesis_id"]
-    asset, metric = s["asset_id"], s["metric"]
-    changes = [e for e in report["evidence"] if e["kind"] == "change" and e["asset_id"] == asset]
+    s = report["signal"]
+    cause = report["root_cause"]
+    hid = cause["hypothesis_id"]
+
+    asset = s["asset_id"]
+    metric = s["metric"]
+    evidence = report["evidence"]
+
+    cited_ids = set(cause.get("evidence_ids") or [])
+
+    # Identify the remediation target from cited evidence.
+    candidates = set()
+
+    for e in evidence:
+        if e["evidence_id"] not in cited_ids:
+            continue
+
+        attrs = e.get("attributes") or {}
+        component = e.get("asset_id")
+
+        if not component:
+            continue
+
+        if hid == "resource_exhaustion":
+            if e["kind"] == "metric" and attrs.get("capacity"):
+                candidates.add(component)
+
+        elif hid == "recent_change":
+            if e["kind"] == "change":
+                candidates.add(component)
+
+    if hid == "local_component_fault":
+        target = asset
+    elif len(candidates) == 1:
+        target = next(iter(candidates))
+    else:
+        target = UNKNOWN
+
+    changes = [
+        e for e in evidence
+        if e["kind"] == "change"
+        and e["asset_id"] == target
+    ]
+
     undo = {
-        "resource_exhaustion": "a capacity or workload adjustment",
-        "recent_change": "the revert or forward fix of the correlated change",
-        "upstream_dependency": "a failover or upstream repair",
-        "local_component_fault": "the component repair, job fix or replacement",
+        "resource_exhaustion":
+            "a capacity or workload adjustment",
+        "recent_change":
+            "the revert or forward fix",
+        "upstream_dependency":
+            "a failover or upstream repair",
+        "local_component_fault":
+            "the component repair or replacement",
     }.get(hid)
+
     if not undo:
-        return {"Applicability": ["No corrective change is proposed, so there is nothing to roll back."]}
+        return {
+            "Applicability": [
+                "No corrective change is proposed, "
+                "so there is nothing to roll back."
+            ]
+        }
+
     return {
-        "Applicability": ["Covers {} on {}.".format(undo, asset)],
-        "Triggers": ["{} worsens beyond {} {} or a new error appears on {}.".format(
-            metric, s["observed_value"], s["unit"], asset)],
-        "Prerequisites": ["Previous configuration: {}. Capture it first.".format(UNKNOWN),
-                          "Backup: {}. Verify a restore first.".format(UNKNOWN), "Named owner and access confirmed."],
-        "Related changes": ["{}: {}".format(e["evidence_id"], e["detail"]) for e in changes] or [UNKNOWN],
-        "Risks": ["Rolling back may interrupt {} again.".format(asset),
-                  "Writes made after the change may be inconsistent."],
-        "Recovery verification": ["Repeat every validation check for this case."],
-        "Escalation and limits": ["Stop and escalate to the owner if recovery is unconfirmed.",
-                                  "No tested rollback procedure is on record. Nothing is executed by NEXUS."],
+        "Applicability": [
+            f"Covers {undo} on {target}.",
+            f"Originally affected component: {asset}."
+        ],
+
+        "Triggers": [
+            f"{metric} worsens relative to "
+            f"{s['observed_value']} {s['unit']}.",
+            "A new error appears or validation fails."
+        ],
+
+        "Prerequisites": [
+            f"Confirm remediation target: {target}.",
+            f"Previous configuration: {UNKNOWN}. "
+            "Capture it first.",
+            f"Backup: {UNKNOWN}. Verify restore readiness.",
+            "Named owner and required access confirmed."
+        ],
+
+        "Related changes": [
+            f"{e['evidence_id']}: {e['detail']}"
+            for e in changes
+        ] or [UNKNOWN],
+
+        "Rollback procedure": [
+            "Stop the proposed change if validation fails.",
+            "Have the authorized engineer restore the "
+            "verified previous configuration.",
+            "Confirm dependency availability.",
+            "Do not proceed without a verified rollback "
+            "procedure and human authorization."
+        ],
+
+        "Risks": [
+            f"Rollback may interrupt {target} "
+            f"and dependent component {asset}.",
+            "Writes made after the change may be inconsistent."
+        ],
+
+        "Recovery verification": [
+            f"Verify recovery of {target}.",
+            f"Verify {metric} on {asset}.",
+            "Repeat every validation check for this case."
+        ],
+
+        "Escalation and limits": [
+            "Stop and escalate if recovery is unconfirmed.",
+            "No tested rollback procedure is on record.",
+            "Nothing is executed by NEXUS."
+        ],
     }
