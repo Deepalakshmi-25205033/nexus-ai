@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from nexus.db import CaseLog
-from nexus.level2 import STATUSES, ApprovalLog, build_plan
+from nexus.level2 import STATUSES, ApprovalLog, build_plan, package_version
 from nexus.recommend import gemini_recommend, load_ai, save_ai
 from nexus.level2 import CHECKLIST
 from nexus.sections import build_sections, dependency_dot, exports, graph_notes, matrix_html
@@ -42,6 +42,7 @@ def show_page(page, settings):
     report, plan = cases[case_id], None
     plan = build_plan(report)
     log = ApprovalLog(settings.db_path)
+    plan["package_version"] = package_version(report, plan, load_ai(settings.db_path, case_id)["items"])
 
     if page == "Remediation Recommendation Center":
         if st.button("Generate Gemini recommendations", key="ai"):
@@ -57,13 +58,14 @@ def show_page(page, settings):
         reviewer = st.text_input("Reviewer name (self-declared, not authenticated)", key="who")
         status = st.selectbox("Decision", STATUSES, key="decision")
         comment = st.text_area("Comment", key="comment")
+        code = st.text_input("Approver code (if configured)", type="password", key="code")
         blocked = status == "Approved for Human Execution" and not all(ticked)
         if blocked:
             st.caption("Tick every checklist item to approve.")
         if st.button("Record decision", key="record", disabled=blocked):
             try:
                 log.record(case_id, status, reviewer, comment,
-                           [c for c, on in zip(CHECKLIST, ticked) if on])
+                           [c for c, on in zip(CHECKLIST, ticked) if on], plan["package_version"], code)
             except ValueError as exc:
                 st.error(str(exc))
 

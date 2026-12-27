@@ -40,6 +40,8 @@ def migrate(path):
               "created_at TEXT NOT NULL)")
     if "checklist" not in [c["name"] for c in run(path, "PRAGMA table_info(approval_records)")]:
         run(path, "ALTER TABLE approval_records ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]'")
+    if "package_version" not in [c["name"] for c in run(path, "PRAGMA table_info(approval_records)")]:
+        run(path, "ALTER TABLE approval_records ADD COLUMN package_version TEXT NOT NULL DEFAULT ''")
     for table in ("approval_records", "audit_logs"):
         for verb in ("UPDATE", "DELETE"):
             run(path, "CREATE TRIGGER IF NOT EXISTS keep_{0}_{1} BEFORE {1} ON {0} "

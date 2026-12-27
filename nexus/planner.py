@@ -52,6 +52,8 @@ class InvestigationPlanner:
         token_total = 0
         usage_complete = True
         status = "budget_exhausted"
+        attempts_ok = 0
+        input_total = output_total = 0
 
         for step in range(self.max_steps):
 
@@ -103,6 +105,10 @@ class InvestigationPlanner:
                         response, "usage_metadata", None
                     )
 
+                    attempts_ok += 1
+                    input_total += getattr(usage, "prompt_token_count", None) or 0
+                    output_total += getattr(usage, "candidates_token_count", None) or 0
+
                     count = getattr(
                         usage, "total_token_count", None
                     )
@@ -131,7 +137,13 @@ class InvestigationPlanner:
                 }
 
             if decision.get("action") == "stop":
-                if tools.get_evidence():
+                # A model may not skip the false-alarm and topology checks.
+                required = [t for t in ("get_maintenance", "get_dependencies") if t in available]
+                if required:
+                    decision = {"action": "investigate", "tool": required[0],
+                                "hypothesis": "Mandatory check", "reason": "Required before stopping."}
+                    mode = "local_fallback"
+                elif tools.get_evidence():
                     status = "ready_for_diagnosis"
                     break
 
@@ -182,6 +194,10 @@ class InvestigationPlanner:
             "tool_usage": tools.get_usage(),
             "model": self.analyst.model,
             "model_calls": model_calls,
+            "successful_calls": attempts_ok,
+            "failed_calls": model_calls - attempts_ok,
+            "input_tokens": input_total,
+            "output_tokens": output_total,
             "known_total_tokens": token_total,
             "token_usage_complete": usage_complete,
             "read_only": True,
