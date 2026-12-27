@@ -99,7 +99,7 @@ NEXUS_DB_PATH=data/nexus_synthetic.db
 
 Setup and run on Windows (PowerShell)
 
-git clone https://github.com/alfaiqas69-cmd/NEXUS-AI.git
+git clone https://github.com/Deepalakshmi-25205033/NEXUS-AI.git
 cd NEXUS-AI
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
