@@ -1,0 +1,183 @@
+{
+  "data_classification": "SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA",
+  "case_id": "NX-57CEAA2BA3",
+  "section": "Complete Human Approval Package",
+  "content": {
+    "Incident": [
+      "Case: NX-57CEAA2BA3",
+      "Generated: 2026-12-27T08:11:54Z",
+      "Asset: SCAN-14",
+      "Verdict: incident",
+      "Severity: high",
+      "Root cause: Resource exhaustion",
+      "Confidence: 0.72 (medium)"
+    ],
+    "Signal details": [
+      "label: SYN-SIG-POOL",
+      "source: preset",
+      "asset_id: SCAN-14",
+      "metric: scan_failure_rate",
+      "observed_value: 0.42",
+      "baseline_value: 0.03",
+      "unit: ratio",
+      "timestamp: 2026-06-15T10:15:00Z",
+      "description: SYNTHETIC DEMO. Scan failures rose on scanner SCAN-14."
+    ],
+    "Detection and severity": [
+      "Verdict: incident",
+      "The absolute change in ratio-like metric scan_failure_rate is 0.39. Bands are critical at 0.50, high at 0.25, and medium at 0.10.",
+      "Domain: data_store"
+    ],
+    "Anomaly assessment": [
+      "baseline_supplied: True",
+      "deviation: 0.39",
+      "deviation_kind: absolute ratio change",
+      "abnormal: True",
+      "threshold: 0.1",
+      "note: Absolute ratio change of 0.39 versus baseline (meets the 0.10 threshold)."
+    ],
+    "Root cause diagnosis": [
+      "Resource exhaustion",
+      "Asset DB-01 metric db_connections reached 98.0 against capacity 100.0 at 2026-06-15T10:05:00Z. Log log-db-pool on that asset says: too many connections; pool exhausted The input signal scan_failure_rate on SCAN-14 at 2026-06-15T10:15:00Z observed 0.42 ratio against baseline 0.03."
+    ],
+    "Causal chain": [
+      "{\"order\": 1, \"timestamp\": \"\", \"summary\": \"Dependency dep-wms-db: WMS-API depends on DB-01 (queries)\", \"evidence_ids\": [\"dep-wms-db\"]}",
+      "{\"order\": 2, \"timestamp\": \"2026-06-15T10:05:00Z\", \"summary\": \"At 2026-06-15T10:05:00Z, asset DB-01 metric db_connections was 98.0 with capacity 100.0 (met-db-sat-1005).\", \"evidence_ids\": [\"met-db-sat-1005\"]}",
+      "{\"order\": 3, \"timestamp\": \"2026-06-15T10:06:00Z\", \"summary\": \"At 2026-06-15T10:06:00Z, asset DB-01 recorded ERROR log log-db-pool (connection_pool): too many connections; pool exhausted\", \"evidence_ids\": [\"log-db-pool\"]}",
+      "{\"order\": 4, \"timestamp\": \"2026-06-15T10:08:00Z\", \"summary\": \"At 2026-06-15T10:08:00Z, asset WMS-API recorded ERROR log log-wms-timeout (db_client): upstream timeout calling DB-01; debug credential [REDACTED_SECRET] for user [REDACTED_EMAIL] phone [REDACTED_PHONE] [REDACTED_NAME]\", \"evidence_ids\": [\"log-wms-timeout\"]}",
+      "{\"order\": 5, \"timestamp\": \"2026-06-15T10:12:00Z\", \"summary\": \"At 2026-06-15T10:12:00Z, asset SCAN-14 recorded ERROR log log-scan-upstream (scanner_gateway): upstream unavailable from WMS-API while scanning\", \"evidence_ids\": [\"log-scan-upstream\"]}"
+    ],
+    "Confidence explanation": [
+      "5 retrieved record(s) support the selected hypothesis, apart from the input signal.",
+      "The selected score is 9.0 and the next hypothesis score is 6.0.",
+      "Retrieved context includes logs or events, metrics, topology, maintenance, or change records.",
+      "The score is capped at 0.92 because records outside this window were not retrieved.",
+      "The AI analyst review agreed with the evidence engine using only retrieved evidence."
+    ],
+    "Hypotheses ruled out": [
+      "Planned maintenance: No retrieved maintenance window covers the signal time for the assets in scope.",
+      "Telemetry nuisance: The signal metric is not a sensor metric, so a telemetry-nuisance explanation was not scored.",
+      "Upstream dependency: Upstream error logs and a local upstream-communication error were both retrieved.",
+      "Recent change: No change record was retrieved in the lookback window before the signal.",
+      "Local component fault: Error logs on the signal asset were retrieved."
+    ],
+    "Incident timeline": [
+      "2026-06-15T09:40:00Z | metric | DB-01 | met-db-early | At 2026-06-15T09:40:00Z, asset DB-01 metric db_connections was 40.0 with capacity 100.0 (met-db-early). | False | before signal",
+      "2026-06-15T10:00:00Z | log | DB-01 | log-db-info-backup | At 2026-06-15T10:00:00Z, asset DB-01 recorded INFO log log-db-info-backup (maintenance_job): Nightly backup completed. | False | before signal",
+      "2026-06-15T10:05:00Z | metric | DB-01 | met-db-sat-1005 | At 2026-06-15T10:05:00Z, asset DB-01 metric db_connections was 98.0 with capacity 100.0 (met-db-sat-1005). | True | before signal",
+      "2026-06-15T10:06:00Z | log | DB-01 | log-db-pool | At 2026-06-15T10:06:00Z, asset DB-01 recorded ERROR log log-db-pool (connection_pool): too many connections; pool exhausted | True | before signal",
+      "2026-06-15T10:08:00Z | log | WMS-API | log-wms-timeout | At 2026-06-15T10:08:00Z, asset WMS-API recorded ERROR log log-wms-timeout (db_client): upstream timeout calling DB-01; debug credential [REDACTED_SECRET] for user [REDACTED_EMAIL] phone [REDACTED_PHONE] [REDACTED_NAME] | True | before signal",
+      "2026-06-15T10:10:00Z | metric | DB-01 | met-db-sat-1010 | At 2026-06-15T10:10:00Z, asset DB-01 metric db_connections was 99.0 with capacity 100.0 (met-db-sat-1010). | False | before signal",
+      "2026-06-15T10:12:00Z | log | SCAN-14 | log-scan-upstream | At 2026-06-15T10:12:00Z, asset SCAN-14 recorded ERROR log log-scan-upstream (scanner_gateway): upstream unavailable from WMS-API while scanning | True | before signal",
+      "2026-06-15T10:15:00Z | signal | SCAN-14 | signal:input | Abnormal signal: scan_failure_rate observed 0.42 ratio (baseline 0.03). | True | signal"
+    ],
+    "Investigation reasoning trace": [
+      "Signal intake: Validated scan_failure_rate on SCAN-14 at 2026-06-15T10:15:00Z.",
+      "Evidence collection (read-only): SELECT-only queries on a mode=ro connection; 14 records across 4 asset(s) in scope (asset=4, dependency=3, log=4, metric=3). Window: -90 to +5 min (changes -360 min).",
+      "Sensitive data masking: Masked 4 sensitive value(s) before reasoning, display, storage, and any model call.",
+      "Investigation: get_metrics: {\"step\": 1, \"mode\": \"ai\", \"tool\": \"get_metrics\", \"hypothesis\": \"Scan failure rate increase on SCAN-14 is caused by network degradation or resource exhaustion.\", \"reason\": \"Observed scan failure rate (0.42) significantly exceeds the baseline (0.03). Additional metric data is required to determine resource or network bottlenecks.\", \"status\": \"success\", \"records_retrieved\": 3, \"evidence_ids\": [\"met-db-early\", \"met-db-sat-1005\", \"met-db-sat-1010\"]}",
+      "Investigation: get_dependencies: {\"step\": 2, \"mode\": \"ai\", \"tool\": \"get_dependencies\", \"hypothesis\": \"The high scan failure rate on SCAN-14 is caused by database saturation (DB-01 reaching 99% connection capacity).\", \"reason\": \"Previous metrics show DB-01 database connections at near-capacity (98-99 out of 100) leading up to the scan failures at 10:15. We must check asset dependencies to confirm if SCAN-14 relies directly on DB-01.\", \"status\": \"success\", \"records_retrieved\": 3, \"evidence_ids\": [\"dep-scan-wms\", \"dep-scan-edge\", \"dep-wms-db\"]}",
+      "Investigation: get_logs: {\"step\": 3, \"mode\": \"ai\", \"tool\": \"get_logs\", \"hypothesis\": \"Scan failures on SCAN-14 are caused by WMS-API timing out or failing due to database saturation on DB-01.\", \"reason\": \"Dependencies show SCAN-14 calls WMS-API which queries DB-01, and DB-01 connections reached near capacity (99 out of 100) just prior to the scan failure spike. Logs are needed to confirm the resulting errors.\", \"status\": \"success\", \"records_retrieved\": 4, \"evidence_ids\": [\"log-db-info-backup\", \"log-db-pool\", \"log-wms-timeout\", \"log-scan-upstream\"]}",
+      "Investigation: get_maintenance: {\"step\": 4, \"mode\": \"local_fallback\", \"tool\": \"get_maintenance\", \"hypothesis\": \"Mandatory check\", \"reason\": \"Required before stopping.\", \"status\": \"success\", \"records_retrieved\": 0, \"evidence_ids\": []}",
+      "Autonomous investigation: Planner completed with status: ready_for_diagnosis. Tool calls: 4",
+      "Anomaly check: Absolute ratio change of 0.39 versus baseline (meets the 0.10 threshold).",
+      "Hypothesis scoring and diagnosis: Scored 6 generic hypotheses; selected 'Resource exhaustion' (score 9.0); verdict incident.",
+      "AI analyst review: Gemini (gemini-3.5-flash-lite) narrative accepted; all 8 cited evidence ids were retrieved.",
+      "Report assembly: Built report NX-57CEAA2BA3: incident, severity high, confidence 0.72.",
+      "Case file storage: Inserted case NX-57CEAA2BA3 into investigation_cases (evidence tables untouched)."
+    ],
+    "Evidence": [
+      "signal:input {'label': 'SYN-SIG-POOL', 'source': 'preset', 'asset_id': 'SCAN-14', 'metric': 'scan_failure_rate', 'observed_value': 0.42, 'baseline_value': 0.03, 'unit': 'ratio', 'timestamp': '2026-06-15T10:15:00Z', 'description': 'SYNTHETIC DEMO. Scan failures rose on scanner SCAN-14.'}",
+      "dep-scan-wms [dependency]  SCAN-14: SCAN-14 depends on WMS-API (calls)",
+      "dep-scan-edge [dependency]  SCAN-14: SCAN-14 depends on EDGE-NET (traverses)",
+      "dep-wms-db [dependency]  WMS-API: WMS-API depends on DB-01 (queries)",
+      "log-db-info-backup [log] 2026-06-15T10:00:00Z DB-01: Nightly backup completed.",
+      "log-db-pool [log] 2026-06-15T10:06:00Z DB-01: too many connections; pool exhausted",
+      "log-wms-timeout [log] 2026-06-15T10:08:00Z WMS-API: upstream timeout calling DB-01; debug credential [REDACTED_SECRET] for user [REDACTED_EMAIL] phone [REDACTED_PHONE] [REDACTED_NAME]",
+      "log-scan-upstream [log] 2026-06-15T10:12:00Z SCAN-14: upstream unavailable from WMS-API while scanning",
+      "met-db-early [metric] 2026-06-15T09:40:00Z DB-01: db_connections=40.0",
+      "met-db-sat-1005 [metric] 2026-06-15T10:05:00Z DB-01: db_connections=98.0",
+      "met-db-sat-1010 [metric] 2026-06-15T10:10:00Z DB-01: db_connections=99.0"
+    ],
+    "Dependency evidence": [
+      "SCAN-14 depends on WMS-API [dep-scan-wms]",
+      "SCAN-14 depends on EDGE-NET [dep-scan-edge]",
+      "WMS-API depends on DB-01 [dep-wms-db]"
+    ],
+    "Remediation": [
+      "P1: Identify the consuming workload, then plan to reduce load or add capacity. | Why: Asset DB-01 metric db_connections reached 98.0 against capacity 100.0 at 2026-06-15T10:05:00Z. Log log-db-pool on that asset says: too many connections; pool exhausted The input signal scan_failure_rate on SCAN-14 at 2026-06-15T10:15:00Z observed 0.42 ratio against baseline 0.03. | Evidence: dep-wms-db, met-db-sat-1005, log-db-pool, log-wms-timeout, log-scan-upstream, signal:input",
+      "P2: Plan a controlled restart during an agreed window. | Why: Fallback if the primary action is not possible. | Evidence: dep-wms-db, met-db-sat-1005, log-db-pool, log-wms-timeout, log-scan-upstream, signal:input"
+    ],
+    "Gemini recommendations (not requested)": [
+      "None."
+    ],
+    "Risk": [
+      "Overall: Medium (8/12). Sum of disruption (1-3), data (1-3), uncertainty (1-3) and severity (0-3). High >= 9, Medium >= 6, else Low; UNKNOWN without supporting evidence. Disruption and data ratings are fixed per action type by rule. Not a measured probability.",
+      "Operational / availability (disruption): 2/3",
+      "Data integrity: 2/3",
+      "Diagnostic uncertainty: 2/3",
+      "Security: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Infrastructure dependencies found: 3",
+      "Business continuity: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Downtime: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Failure probability: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Mitigation: capture current state, verify backups, use an agreed window, name an owner."
+    ],
+    "Alternative risk": [
+      "High (9/12) {'disruption': 3, 'data': 2, 'uncertainty': 2, 'severity': 2}"
+    ],
+    "Impact": [
+      "Affected component: SCAN-14",
+      "Upstream dependencies: EDGE-NET, WMS-API",
+      "Downstream dependencies: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "User-facing impact: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Data pipeline impact: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Service disruption: Severity high. The absolute change in ratio-like metric scan_failure_rate is 0.39. Bands are critical at 0.50, high at 0.25, and medium at 0.10.",
+      "Business continuity: UNKNOWN - INSUFFICIENT EVIDENCE"
+    ],
+    "Validation": [
+      "Pre-checks: Record scan_failure_rate on SCAN-14. Confirm a named owner and change window.",
+      "Success criteria: Known: scan_failure_rate observed 0.42 ratio, baseline 0.03. Proposed criterion: scan_failure_rate at or below 0.03 on three consecutive readings (engineer to confirm).",
+      "Cause-specific checks: DB-01 db_connections: 40.0 of 100.0 [met-db-early]; below 85% means under 85. DB-01 db_connections: 98.0 of 100.0 [met-db-sat-1005]; below 85% means under 85. DB-01 db_connections: 99.0 of 100.0 [met-db-sat-1010]; below 85% means under 85.",
+      "Log verification: No recurrence on DB-01: too many connections; pool exhausted [log-db-pool] No recurrence on WMS-API: upstream timeout calling DB-01; debug credential [REDACTED_SECRET] for user [REDACTED_EMAIL] phone [REDACTED_PHONE] [REDACTED_NAME] [log-wms-timeout] No recurrence on SCAN-14: upstream unavailable from WMS-API while scanning [log-scan-upstream]",
+      "Availability and data: SCAN-14 health check: endpoint UNKNOWN - INSUFFICIENT EVIDENCE. Data integrity baseline: UNKNOWN - INSUFFICIENT EVIDENCE. Capture counts before any change.",
+      "Failure conditions: scan_failure_rate stays abnormal, a listed error recurs, or a new alarm appears.",
+      "Monitoring and evidence: Monitoring period: UNKNOWN - INSUFFICIENT EVIDENCE (owner to set). Attach before/after readings, log extract and engineer sign-off."
+    ],
+    "Rollback": [
+      "Applicability: Covers a capacity or workload adjustment on DB-01. Originally affected component: SCAN-14.",
+      "Triggers: scan_failure_rate worsens relative to 0.42 ratio. A new error appears or validation fails.",
+      "Prerequisites: Confirm remediation target: DB-01. Previous configuration: UNKNOWN - INSUFFICIENT EVIDENCE. Capture it first. Backup: UNKNOWN - INSUFFICIENT EVIDENCE. Verify restore readiness. Named owner and required access confirmed.",
+      "Related changes: UNKNOWN - INSUFFICIENT EVIDENCE",
+      "Rollback procedure: Stop the proposed change if validation fails. Have the authorized engineer restore the verified previous configuration. Confirm dependency availability. Do not proceed without a verified rollback procedure and human authorization.",
+      "Risks: Rollback may interrupt DB-01 and dependent component SCAN-14. Writes made after the change may be inconsistent.",
+      "Recovery verification: Verify recovery of DB-01. Verify scan_failure_rate on SCAN-14. Repeat every validation check for this case.",
+      "Escalation and limits: Stop and escalate if recovery is unconfirmed. No tested rollback procedure is on record. Nothing is executed by NEXUS."
+    ],
+    "Limitations": [
+      "Actions come from a fixed playbook for this cause type, not from a tested runbook."
+    ],
+    "Status": [
+      "Approved for Human Execution",
+      "Recommendation approved for human-led implementation. NEXUS AI has not applied any changes."
+    ],
+    "Package version": [
+      "91558165513c"
+    ],
+    "Required permissions": [
+      "UNKNOWN - INSUFFICIENT EVIDENCE. Reviewer must confirm authority."
+    ],
+    "Approval checklist": [
+      "I reviewed the evidence.",
+      "I reviewed risk and impact.",
+      "I reviewed validation and rollback.",
+      "I have authority to approve this for a separate human action."
+    ],
+    "Audit history": [
+      "2026-12-27T08:13:20Z Approved for Human Execution by Demo Reviewer (self-declared): Reviewed the supporting evidence, root cause diagnosis, remediation recommendations, risk assessment, validation and rollback plans. Approved for human-led implementation in this synthetic demonstration. No automated execution is authorized. [checklist items: 4]"
+    ],
+    "Gate": [
+      "Approval records a decision only. Nothing is executed."
+    ]
+  }
+}
