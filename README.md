@@ -197,16 +197,30 @@ Pick a page in the sidebar. Run a case in the Investigation Workspace, then choo
 ## Persistence, approval and risk rules
 
 Level 2 tables are added at startup without altering Level 1 data. Approval is refused unless all four checklist items are recorded; decisions and audit entries are append-only. Reviewer names are self-declared, not authenticated. Risk = disruption + data + uncertainty + severity (High >= 9, Medium >= 6, else Low; UNKNOWN without supporting evidence). PDFs use DejaVu Sans when installed (`packages.txt` installs it on Streamlit Community Cloud) or the font in `NEXUS_PDF_FONT`.
-## One-Command Startup
+## One-Command Setup and Startup
 
-After installing the project dependencies, start NEXUS AI using:
+Prerequisites: Python 3.10+ and Git.
+
+Clone the repository:
 
 ```bash
-python -m streamlit run app.py
+git clone https://github.com/Deepalakshmi-25205033/nexus-ai.git
+cd nexus-ai
 ```
+
+Install dependencies and launch the application:
+
+```bash
+python setup.py
+```
+
+The setup script automatically creates a virtual
+environment, installs dependencies and starts NEXUS AI.
+The application initializes its synthetic database.
 
 Open http://localhost:8501.
 
-The synthetic database is initialized automatically.
-A Gemini API key is optional.
+A Gemini API key is optional. Without a key,
+the local evidence-based engine is used.
+
 No production infrastructure is modified.
