@@ -450,14 +450,20 @@ def main():
     settings = get_settings()
     presets, assets, counts = load_reference(settings)
     sidebar(settings, counts)
-    st.markdown('<div class="nx-banner">{c}</div>'.format(c=DATA_CLASSIFICATION), unsafe_allow_html=True)
-    st.markdown('<div class="nx-title">NEXUS AI</div>', unsafe_allow_html=True)
+    page = st.sidebar.radio("Page", PAGES + ("Dataset Lab",), index=2, key="page")
     st.markdown(
-        '<div class="nx-sub">Intelligent Incident Detection and Root Cause Diagnosis Agent · '
-        "read-only, evidence-backed investigation</div>",
+        '<div class="nx-banner">SYNTHETIC & PUBLIC DATASET ANALYSIS — NOT LIVE PRODUCTION DATA</div>',
         unsafe_allow_html=True,
     )
-    page = st.sidebar.radio("Page", PAGES + ("Dataset Lab",), index=2, key="page")
+    st.markdown(
+        '<div class="nx-title">NEXUS AI</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="nx-sub">Autonomous Incident Intelligence & Remediation Planning Agent · '
+        'Evidence-driven investigation · Human-governed response</div>',
+        unsafe_allow_html=True,
+    )
     if page == "Investigation Workspace":
         investigate_tab(settings, presets, assets)
         sync(settings.db_path)
