@@ -1,0 +1,252 @@
+diff --git a/.env.example b/.env.example
+index 1fc2afd..f5af76e 100644
+--- a/.env.example
++++ b/.env.example
+@@ -3,3 +3,4 @@
+ GEMINI_API_KEY=
+ GEMINI_MODEL=gemini-3.5-flash-lite
+ NEXUS_DB_PATH=data/nexus_synthetic.db
++NEXUS_APPROVER_CODE=
+diff --git a/nexus/agent.py b/nexus/agent.py
+index 859744b..6deabcb 100644
+--- a/nexus/agent.py
++++ b/nexus/agent.py
+@@ -353,6 +353,9 @@ class InvestigationAgent:
+                 planner_tokens + (review_tokens or 0)
+             ),
+             "token_usage_complete": tokens_complete,
++            "successful_calls": planner.get("successful_calls", 0) + int(review_usage.get("model_version") is not None or review_tokens is not None),
++            "known_input_tokens": planner.get("input_tokens", 0) + (review_usage.get("input_tokens") or 0),
++            "known_output_tokens": planner.get("output_tokens", 0) + (review_usage.get("output_tokens") or 0),
+             "temperature": 0.2,
+             "seed": None,
+             "external_services": (
+diff --git a/nexus/level2.py b/nexus/level2.py
+index ead7209..16d4102 100644
+--- a/nexus/level2.py
++++ b/nexus/level2.py
+@@ -1,5 +1,7 @@
+ """Level 2: advisory planning on top of a Level 1 report. Nothing here touches investigated systems."""
+ 
++import hashlib
++import hmac
+ import json
+ import os
+ 
+@@ -93,6 +95,22 @@ def build_plan(report):
+     }
+ 
+ 
++APPROVED_NOTICE = ("Recommendation approved for human-led implementation. "
++                   "NEXUS AI has not applied any changes.")
++
++
++def package_version(report, plan, ai_items=()):
++    """Fingerprint of what the reviewer sees; any change needs a new review."""
++    body = json.dumps([report, {k: v for k, v in plan.items() if k != "package_version"}, list(ai_items)],
++                      sort_keys=True, default=str)
++    return hashlib.sha256(body.encode()).hexdigest()[:12]
++
++
++def current_status(history, version):
++    rows = [h for h in history if h.get("package_version", "") == version]
++    return rows[-1]["status"] if rows else STATUSES[0]
++
++
+ class ApprovalLog:
+     """Append-only decision history. Recording a decision never performs an action."""
+ 
+@@ -104,7 +122,7 @@ class ApprovalLog:
+         return run(self.db_path, sql, params)
+ 
+     def history(self, case_id):
+-        rows = self._run("SELECT status, reviewer, comment, created_at, checklist FROM approval_records "
++        rows = self._run("SELECT status, reviewer, comment, created_at, checklist, package_version FROM approval_records "
+                          "WHERE case_id = ? ORDER BY id", (case_id,))
+         return [{**r, "checklist": json.loads(r["checklist"])} for r in rows]
+ 
+@@ -112,7 +130,10 @@ class ApprovalLog:
+         rows = self.history(case_id)
+         return rows[-1]["status"] if rows else STATUSES[0]
+ 
+-    def record(self, case_id, status, reviewer, comment="", checklist=()):
++    def record(self, case_id, status, reviewer, comment="", checklist=(), version="", code=""):
++        required = os.getenv("NEXUS_APPROVER_CODE", "")
++        if required and not hmac.compare_digest(required.encode(), code.encode()):
++            raise ValueError("Approver code is missing or wrong.")
+         if status not in STATUSES:
+             raise ValueError("Unknown approval status.")
+         if not reviewer.strip():
+@@ -120,9 +141,9 @@ class ApprovalLog:
+         if status == "Approved for Human Execution" and set(checklist) != set(CHECKLIST):
+             raise ValueError("Approval needs every checklist item confirmed.")
+         clean = mask_text(comment.strip())[0]
+-        self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist) "
+-                  "VALUES (?, ?, ?, ?, ?, ?)",
+-                  (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist))))
++        self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist, package_version) "
++                  "VALUES (?, ?, ?, ?, ?, ?, ?)",
++                  (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist)), version))
+         audit(self.db_path, case_id, "decision: " + status, reviewer.strip(), "identity self-declared")
+ 
+ 
+diff --git a/nexus/pages.py b/nexus/pages.py
+index af48128..09ee91f 100644
+--- a/nexus/pages.py
++++ b/nexus/pages.py
+@@ -5,7 +5,7 @@ import pandas as pd
+ import streamlit as st
+ 
+ from nexus.db import CaseLog
+-from nexus.level2 import STATUSES, ApprovalLog, build_plan
++from nexus.level2 import STATUSES, ApprovalLog, build_plan, package_version
+ from nexus.recommend import gemini_recommend, load_ai, save_ai
+ from nexus.level2 import CHECKLIST
+ from nexus.sections import build_sections, dependency_dot, exports, graph_notes, matrix_html
+@@ -42,6 +42,7 @@ def show_page(page, settings):
+     report, plan = cases[case_id], None
+     plan = build_plan(report)
+     log = ApprovalLog(settings.db_path)
++    plan["package_version"] = package_version(report, plan, load_ai(settings.db_path, case_id)["items"])
+ 
+     if page == "Remediation Recommendation Center":
+         if st.button("Generate Gemini recommendations", key="ai"):
+@@ -57,13 +58,14 @@ def show_page(page, settings):
+         reviewer = st.text_input("Reviewer name (self-declared, not authenticated)", key="who")
+         status = st.selectbox("Decision", STATUSES, key="decision")
+         comment = st.text_area("Comment", key="comment")
++        code = st.text_input("Approver code (if configured)", type="password", key="code")
+         blocked = status == "Approved for Human Execution" and not all(ticked)
+         if blocked:
+             st.caption("Tick every checklist item to approve.")
+         if st.button("Record decision", key="record", disabled=blocked):
+             try:
+                 log.record(case_id, status, reviewer, comment,
+-                           [c for c, on in zip(CHECKLIST, ticked) if on])
++                           [c for c, on in zip(CHECKLIST, ticked) if on], plan["package_version"], code)
+             except ValueError as exc:
+                 st.error(str(exc))
+ 
+diff --git a/nexus/planner.py b/nexus/planner.py
+index 38111fc..8e6a942 100644
+--- a/nexus/planner.py
++++ b/nexus/planner.py
+@@ -52,6 +52,8 @@ class InvestigationPlanner:
+         token_total = 0
+         usage_complete = True
+         status = "budget_exhausted"
++        attempts_ok = 0
++        input_total = output_total = 0
+ 
+         for step in range(self.max_steps):
+ 
+@@ -103,6 +105,10 @@ class InvestigationPlanner:
+                         response, "usage_metadata", None
+                     )
+ 
++                    attempts_ok += 1
++                    input_total += getattr(usage, "prompt_token_count", None) or 0
++                    output_total += getattr(usage, "candidates_token_count", None) or 0
++
+                     count = getattr(
+                         usage, "total_token_count", None
+                     )
+@@ -131,7 +137,13 @@ class InvestigationPlanner:
+                 }
+ 
+             if decision.get("action") == "stop":
+-                if tools.get_evidence():
++                # A model may not skip the false-alarm and topology checks.
++                required = [t for t in ("get_maintenance", "get_dependencies") if t in available]
++                if required:
++                    decision = {"action": "investigate", "tool": required[0],
++                                "hypothesis": "Mandatory check", "reason": "Required before stopping."}
++                    mode = "local_fallback"
++                elif tools.get_evidence():
+                     status = "ready_for_diagnosis"
+                     break
+ 
+@@ -182,6 +194,10 @@ class InvestigationPlanner:
+             "tool_usage": tools.get_usage(),
+             "model": self.analyst.model,
+             "model_calls": model_calls,
++            "successful_calls": attempts_ok,
++            "failed_calls": model_calls - attempts_ok,
++            "input_tokens": input_total,
++            "output_tokens": output_total,
+             "known_total_tokens": token_total,
+             "token_usage_complete": usage_complete,
+             "read_only": True,
+diff --git a/nexus/sections.py b/nexus/sections.py
+index fac6691..71df9a2 100644
+--- a/nexus/sections.py
++++ b/nexus/sections.py
+@@ -1,7 +1,7 @@
+ """One data model for the 14 pages and their Markdown, JSON and PDF exports."""
+ import json
+ 
+-from nexus.level2 import CHECKLIST, UNKNOWN, package_pdf
++from nexus.level2 import APPROVED_NOTICE, CHECKLIST, UNKNOWN, current_status, package_pdf
+ from nexus.report import DATA_CLASSIFICATION
+ 
+ PAGES = ("Executive Overview", "Incident Detection Center", "Investigation Workspace", "Root Cause Analysis",
+@@ -68,7 +68,8 @@ def build_sections(report, plan, history, ai, cases=()):
+     asset, metric = signal["asset_id"], signal["metric"]
+     base = signal.get("baseline_value")
+     base = UNKNOWN if base is None else base
+-    status = history[-1]["status"] if history else "Pending Review"
++    version = plan.get("package_version", "")
++    status = current_status(history, version)
+     links = edges(report)
+     down = sorted({d for d, u, _ in links if u == asset}) or [UNKNOWN]
+     up = sorted({u for d, u, _ in links if d == asset}) or [UNKNOWN]
+@@ -121,7 +122,8 @@ def build_sections(report, plan, history, ai, cases=()):
+         "Validation Planning Center": validation,
+         "Rollback Planning Center": rollback,
+         "Human Approval Center": {
+-            "Status": [status], "Required permissions": [UNKNOWN + ". Reviewer must confirm authority."],
++            "Status": [status] + ([APPROVED_NOTICE] if status.startswith("Approved") else []),
++            "Package version": [version or UNKNOWN], "Required permissions": [UNKNOWN + ". Reviewer must confirm authority."],
+             "Approval checklist": list(CHECKLIST), "Audit history": audit,
+             "Gate": ["Approval records a decision only. Nothing is executed."]},
+         "Incident History": {"Stored cases": list(cases) or [report["case_id"]]},
+diff --git a/nexus/store.py b/nexus/store.py
+index aae851d..04429e9 100644
+--- a/nexus/store.py
++++ b/nexus/store.py
+@@ -40,6 +40,8 @@ def migrate(path):
+               "created_at TEXT NOT NULL)")
+     if "checklist" not in [c["name"] for c in run(path, "PRAGMA table_info(approval_records)")]:
+         run(path, "ALTER TABLE approval_records ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]'")
++    if "package_version" not in [c["name"] for c in run(path, "PRAGMA table_info(approval_records)")]:
++        run(path, "ALTER TABLE approval_records ADD COLUMN package_version TEXT NOT NULL DEFAULT ''")
+     for table in ("approval_records", "audit_logs"):
+         for verb in ("UPDATE", "DELETE"):
+             run(path, "CREATE TRIGGER IF NOT EXISTS keep_{0}_{1} BEFORE {1} ON {0} "
+diff --git a/tests/test_approval_version.py b/tests/test_approval_version.py
+new file mode 100644
+index 0000000..9401050
+--- /dev/null
++++ b/tests/test_approval_version.py
+@@ -0,0 +1,21 @@
++import pytest
++
++from nexus.level2 import CHECKLIST, ApprovalLog, current_status
++
++APPROVED = "Approved for Human Execution"
++
++
++def test_approval_is_bound_to_package_version(tmp_path):
++    log = ApprovalLog(tmp_path / "a.db")
++    log.record("NX-1", APPROVED, "Asha", checklist=CHECKLIST, version="v1")
++    assert current_status(log.history("NX-1"), "v1") == APPROVED
++    assert current_status(log.history("NX-1"), "v2") == "Pending Review"
++
++
++def test_approver_code_is_enforced(tmp_path, monkeypatch):
++    monkeypatch.setenv("NEXUS_APPROVER_CODE", "s3cret")
++    log = ApprovalLog(tmp_path / "a.db")
++    with pytest.raises(ValueError):
++        log.record("NX-1", "Rejected", "Asha", code="wrong")
++    log.record("NX-1", "Rejected", "Asha", code="s3cret")
++    assert len(log.history("NX-1")) == 1
