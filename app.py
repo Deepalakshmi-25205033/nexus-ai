@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from nexus import __version__
+from nexus.lab_ui import show_lab
 from nexus.pages import show_page
 from nexus.sections import PAGES
 from nexus.store import sync
@@ -456,10 +457,13 @@ def main():
         "read-only, evidence-backed investigation</div>",
         unsafe_allow_html=True,
     )
-    page = st.sidebar.radio("Page", PAGES, index=2, key="page")
+    page = st.sidebar.radio("Page", PAGES + ("Dataset Lab",), index=2, key="page")
     if page == "Investigation Workspace":
         investigate_tab(settings, presets, assets)
         sync(settings.db_path)
+        return
+    if page == "Dataset Lab":
+        show_lab(settings)
         return
     show_page(page, settings)
     if page == "Incident History":
