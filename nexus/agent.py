@@ -353,6 +353,9 @@ class InvestigationAgent:
                 planner_tokens + (review_tokens or 0)
             ),
             "token_usage_complete": tokens_complete,
+            "successful_calls": planner.get("successful_calls", 0) + int(review_usage.get("model_version") is not None or review_tokens is not None),
+            "known_input_tokens": planner.get("input_tokens", 0) + (review_usage.get("input_tokens") or 0),
+            "known_output_tokens": planner.get("output_tokens", 0) + (review_usage.get("output_tokens") or 0),
             "temperature": 0.2,
             "seed": None,
             "external_services": (

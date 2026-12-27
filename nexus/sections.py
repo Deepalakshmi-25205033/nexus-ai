@@ -1,7 +1,7 @@
 """One data model for the 14 pages and their Markdown, JSON and PDF exports."""
 import json
 
-from nexus.level2 import CHECKLIST, UNKNOWN, package_pdf
+from nexus.level2 import APPROVED_NOTICE, CHECKLIST, UNKNOWN, current_status, package_pdf
 from nexus.report import DATA_CLASSIFICATION
 
 PAGES = ("Executive Overview", "Incident Detection Center", "Investigation Workspace", "Root Cause Analysis",
@@ -68,7 +68,8 @@ def build_sections(report, plan, history, ai, cases=()):
     asset, metric = signal["asset_id"], signal["metric"]
     base = signal.get("baseline_value")
     base = UNKNOWN if base is None else base
-    status = history[-1]["status"] if history else "Pending Review"
+    version = plan.get("package_version", "")
+    status = current_status(history, version)
     links = edges(report)
     down = sorted({d for d, u, _ in links if u == asset}) or [UNKNOWN]
     up = sorted({u for d, u, _ in links if d == asset}) or [UNKNOWN]
@@ -121,7 +122,8 @@ def build_sections(report, plan, history, ai, cases=()):
         "Validation Planning Center": validation,
         "Rollback Planning Center": rollback,
         "Human Approval Center": {
-            "Status": [status], "Required permissions": [UNKNOWN + ". Reviewer must confirm authority."],
+            "Status": [status] + ([APPROVED_NOTICE] if status.startswith("Approved") else []),
+            "Package version": [version or UNKNOWN], "Required permissions": [UNKNOWN + ". Reviewer must confirm authority."],
             "Approval checklist": list(CHECKLIST), "Audit history": audit,
             "Gate": ["Approval records a decision only. Nothing is executed."]},
         "Incident History": {"Stored cases": list(cases) or [report["case_id"]]},

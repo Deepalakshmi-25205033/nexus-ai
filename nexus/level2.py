@@ -1,5 +1,7 @@
 """Level 2: advisory planning on top of a Level 1 report. Nothing here touches investigated systems."""
 
+import hashlib
+import hmac
 import json
 import os
 
@@ -93,6 +95,22 @@ def build_plan(report):
     }
 
 
+APPROVED_NOTICE = ("Recommendation approved for human-led implementation. "
+                   "NEXUS AI has not applied any changes.")
+
+
+def package_version(report, plan, ai_items=()):
+    """Fingerprint of what the reviewer sees; any change needs a new review."""
+    body = json.dumps([report, {k: v for k, v in plan.items() if k != "package_version"}, list(ai_items)],
+                      sort_keys=True, default=str)
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
+def current_status(history, version):
+    rows = [h for h in history if h.get("package_version", "") == version]
+    return rows[-1]["status"] if rows else STATUSES[0]
+
+
 class ApprovalLog:
     """Append-only decision history. Recording a decision never performs an action."""
 
@@ -104,7 +122,7 @@ class ApprovalLog:
         return run(self.db_path, sql, params)
 
     def history(self, case_id):
-        rows = self._run("SELECT status, reviewer, comment, created_at, checklist FROM approval_records "
+        rows = self._run("SELECT status, reviewer, comment, created_at, checklist, package_version FROM approval_records "
                          "WHERE case_id = ? ORDER BY id", (case_id,))
         return [{**r, "checklist": json.loads(r["checklist"])} for r in rows]
 
@@ -112,7 +130,10 @@ class ApprovalLog:
         rows = self.history(case_id)
         return rows[-1]["status"] if rows else STATUSES[0]
 
-    def record(self, case_id, status, reviewer, comment="", checklist=()):
+    def record(self, case_id, status, reviewer, comment="", checklist=(), version="", code=""):
+        required = os.getenv("NEXUS_APPROVER_CODE", "")
+        if required and not hmac.compare_digest(required.encode(), code.encode()):
+            raise ValueError("Approver code is missing or wrong.")
         if status not in STATUSES:
             raise ValueError("Unknown approval status.")
         if not reviewer.strip():
@@ -120,9 +141,9 @@ class ApprovalLog:
         if status == "Approved for Human Execution" and set(checklist) != set(CHECKLIST):
             raise ValueError("Approval needs every checklist item confirmed.")
         clean = mask_text(comment.strip())[0]
-        self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist) "
-                  "VALUES (?, ?, ?, ?, ?, ?)",
-                  (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist))))
+        self._run("INSERT INTO approval_records (case_id, status, reviewer, comment, created_at, checklist, package_version) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  (case_id, status, reviewer.strip(), clean, now_timestamp(), json.dumps(list(checklist)), version))
         audit(self.db_path, case_id, "decision: " + status, reviewer.strip(), "identity self-declared")
 
 
