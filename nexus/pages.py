@@ -1,4 +1,3 @@
-
 """Streamlit views for the Level 2 pages."""
 
 import json
