@@ -116,7 +116,6 @@ def show_page(page, settings):
         })
 
     cases = _cases(settings)
-
    if not cases:
     st.info("No saved cases available.")
 
