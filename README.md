@@ -1,184 +1,297 @@
-NEXUS AI – Intelligent Incident Detection and Root Cause Diagnosis Agent (Level 1)
+# NEXUS AI — Intelligent Incident Detection, Root Cause Diagnosis & Response Planning Agent
 
-«DATASET INFORMATION: NEXUS AI uses synthetic demo data for its investigation workflow and includes a real-world public dataset from the Numenta Anomaly Benchmark (NAB). The NAB dataset is maintained separately in the "datasets/" directory and is not yet integrated into the current investigation workflow.»
+[![Python](https://img.shields.io/badge/Python-3.10%2B%20(tested%203.13)-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![SQLite](https://img.shields.io/badge/SQLite-Read--Only%20Evidence%20%2B%20Audit%20Log-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Gemini](https://img.shields.io/badge/Google%20Gemini-Advisory%20Review-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev/)
+[![Deployment](https://img.shields.io/badge/Live%20Demo-Vercel%20ASGI-000000?logo=vercel&logoColor=white)](https://nexus-ai-jagd.vercel.app/)
+[![License](https://img.shields.io/badge/Repository-nexus--ai-181717?logo=github)](https://github.com/Deepalakshmi-25205033/nexus-ai)
 
-NEXUS AI takes an abnormal operational signal (for example "scan failure rate jumped on scanner SCAN-14"),
-investigates the surrounding logs, events, metrics, change records, maintenance windows, and dependency
-topology read-only, and produces an evidence-backed diagnosis: incident vs false alarm, severity, failure
-domain, root cause, causal chain, confidence with explanation, and a timeline. Reports can be downloaded as
-JSON and as a human-readable Markdown/text document, and every case is stored in SQLite.
+> **Evidence-First Operational Intelligence:** Read-only incident investigation, deterministic causal diagnosis, PII/secret masking, and human-in-the-loop response planning.
 
-Level 1 features
+---
 
-Feature| Where
-Streamlit dashboard (Investigate / Case history / How it works)| "app.py", ".streamlit/config.toml"
-Abnormal signal input (synthetic presets or manual entry, validated)| "app.py", "nexus/agent.py" ("_intake")
-Incident vs false alarm vs inconclusive detection| "nexus/reasoning.py" ("diagnose")
-Severity classification (critical/high/medium/low/none, with explanation)| "nexus/reasoning.py" ("_severity")
-Failure domain classification (equipment, sensing, application, data_store, network, …)| asset domain of the diagnosed root-cause asset
-Synthetic log and event investigation| "nexus/db.py" ("EvidenceRepository.collect"), "nexus/seed.py"
-Real public NAB dataset (EC2 request latency time-series data)| "datasets/nab_ec2_request_latency.csv"
-NAB anomaly labels and dataset documentation| "datasets/nab_labels.json", "datasets/README.md", "datasets/NAB_LICENSE.txt"
-Reusable agent-based investigation workflow| "nexus/agent.py" ("InvestigationAgent", 8 traced steps)
-Root cause diagnosis from 6 generic hypotheses| "nexus/reasoning.py"
-Evidence-backed causal chain (every link cites retrieved evidence ids)| "nexus/reasoning.py", report "causal_chain"
-Confidence score with explanation| "nexus/reasoning.py" ("_confidence"), adjusted by AI review
-Incident timeline| "nexus/report.py" ("build_timeline")
-JSON report download| dashboard "Download JSON report"
-Human-readable report download (.md and .txt)| "nexus/report.py" ("report_to_markdown")
-SQLite storage (evidence + "investigation_cases" case log)| "nexus/db.py" ("CaseLog")
-Sensitive data masking (secrets, emails, phones, names)| "nexus/masking.py"
-Strict read-only investigation| "nexus/db.py" (mode=ro + SQL authorizer + SELECT-only guard)
-Gemini review when configured, local evidence engine fallback| "nexus/gemini.py"
+## 1. Project Title and Professional Tagline
 
-Technologies
+**NEXUS AI** — *Intelligent Incident Detection, Root Cause Diagnosis, and Advisory Response Planning Agent*
 
-Technology| Purpose
-Python 3.10+ (tested on 3.13)| Application language
-Streamlit| Interactive dashboard UI
-pandas| Evidence, timeline, and case-history tables
-SQLite ("sqlite3")| Synthetic evidence store (opened "mode=ro") and case-file storage
-Google Gemini ("google-genai")| Optional AI analyst review of masked evidence
-python-dotenv| Loads configuration from ".env"
-pytest + Streamlit "AppTest"| Automated tests for the engine, safety guarantees, and dashboard
-NAB Public Dataset| Real-world time-series anomaly detection dataset (CSV + JSON labels)
+---
 
-How the investigation works
+## 2. Project Overview
 
-"InvestigationAgent.investigate(signal)" runs these steps and records each one in the report trace:
+NEXUS AI is a Python/Streamlit operational intelligence application designed to investigate abnormal telemetry signals, isolate root causes across dependent infrastructure, and generate structured, audit-ready incident and response reports. Rather than relying on unconstrained generative guesses, NEXUS AI enforces **read-only evidence retrieval**, **sensitive-data masking**, **hypothesis scoring**, and **evidence-validated AI review**, followed by **Level 2 advisory response planning** with append-only human approval records.
 
-1. Signal intake – validates asset, metric, numeric values, and the ISO-8601 UTC timestamp; masks the description.
-2. Evidence collection (read-only) – collects records for the signal asset, its non-site parents, and up to two
-   upstream dependency hops, within −90/+5 minutes of the signal (change records: −6 hours).
-3. Sensitive data masking – redacts secrets, emails, phone numbers, and personal names before anything is
-   reasoned over, displayed, stored, or sent to a model.
-4. Anomaly check – measures the deviation from the supplied baseline.
-5. Hypothesis scoring – scores planned maintenance, telemetry nuisance, resource exhaustion, upstream dependency,
-   recent change, and local component fault only from retrieved records. If none reaches its support threshold
-   the verdict is inconclusive. There is no scenario catalogue; the preset id is never passed to the reasoner,
-   and changing the evidence changes the answer (see "tests/test_agent.py").
-6. AI analyst review – if "GEMINI_API_KEY" is set, Gemini receives the masked evidence and the engine result
-   and returns a narrative. The narrative is accepted only if every evidence id it cites was actually retrieved;
-   otherwise (or on any API error) the local engine result stands. A Gemini disagreement lowers confidence by 0.10.
-7. Report assembly – verdict, severity, failure domain, root cause, causal chain, ruled-out hypotheses,
-   confidence explanation, timeline, masking summary, and limitations.
-8. Case storage – inserts the report into "investigation_cases". Evidence tables are never modified.
+- **Repository:** `https://github.com/Deepalakshmi-25205033/nexus-ai`
+- **Live Deployment:** `https://nexus-ai-jagd.vercel.app/` (Vercel Python ASGI runtime serving `asgi:app` -> `app.py`)
 
-Read-only guarantees
+---
 
-- Evidence is opened with SQLite URI "mode=ro".
-- A SQLite authorizer denies every action except reads.
-- "EvidenceRepository.execute_read" rejects non-SELECT and multi-statement SQL.
-- "CaseLog" can only "INSERT INTO investigation_cases" (and read it back); it refuses anything that names an evidence table.
+## 3. Problem Statement
 
-Project layout
+Modern operations teams face high alert fatigue, fragmented logs, and cascading dependency failures:
 
-app.py                  Streamlit dashboard
-asgi.py                 ASGI entry point for Vercel / uvicorn (serves app.py)
-nexus/agent.py          Reusable investigation workflow (agent steps + trace)
-nexus/reasoning.py      Generic hypothesis scoring, severity, confidence
-nexus/db.py             Read-only evidence repository and case log
-nexus/gemini.py         Optional Gemini review with evidence-id validation
-nexus/report.py         Timeline and human-readable report rendering
-nexus/masking.py        Secret / PII masking
-nexus/seed.py           Synthetic demo database builder
-nexus/config.py         Settings from .env
-datasets/               Public NAB dataset, anomaly labels, license and documentation
-tests/                  Pytest suite (engine, read-only, masking, Gemini fallback, dashboard)
-data/                   SQLite database location (created automatically)
+- Alerts frequently fire during **planned maintenance** or **stuck/noisy sensors**, wasting engineering hours on false alarms.
+- Manual cross-referencing of metrics, events, change records, and upstream dependencies is slow under incident pressure.
+- Uncontrolled LLM troubleshooting can **hallucinate root causes**, cite non-existent evidence, or leak secrets/PII into external prompts and exports.
+- Incident response plans often lack standardized risk ratings, rollback steps, validation checklists, and immutable approval trails.
 
-Configuration
+---
 
-Copy ".env.example" to ".env" (only if you do not already have one) and optionally add your key:
+## 4. Proposed Solution
 
-GEMINI_API_KEY=            # leave empty to use the local evidence-based engine
-GEMINI_MODEL=gemini-3.5-flash-lite
-NEXUS_DB_PATH=data/nexus_synthetic.db
+NEXUS AI implements a two-stage, guardrailed operational workflow:
 
-".env" is git-ignored. The key is never displayed, logged, or written to reports.
+1. **Level 1 — Evidence-Backed Diagnosis (`InvestigationAgent`):** Validates and masks incoming signals, queries SQLite evidence strictly in read-only mode (`mode=ro` + SQLite authorizer + `SELECT`-only guard), scores generic failure hypotheses from retrieved records, optionally runs an evidence-validated Google Gemini review, and records an 8-step execution trace.
+2. **Level 2 — Advisory Response Planning & Approval:** Generates deterministic recommendations, rule-based risk ratings, impact/validation/rollback plans, and append-only human approval packages (Markdown, JSON, and PDF), without executing automated remediation against live systems.
 
-Setup and run on Windows (PowerShell)
+---
 
-git clone https://github.com/Deepalakshmi-25205033/NEXUS-AI.git
-cd NEXUS-AI
+## 5. Project Objectives
+
+- Deliver reproducible **incident vs. false alarm vs. inconclusive** classification with severity, failure domain, causal chains, and confidence explanations.
+- Guarantee **zero mutation** of evidence tables during investigation via database-level and query-level read-only enforcement.
+- Redact secrets, emails, phone numbers, and personal names **before** reasoning, UI rendering, persistence, or model calls.
+- Keep Gemini strictly **advisory**—rejecting any AI narrative/recommendation that cites unretrieved evidence IDs.
+- Enforce **human-in-the-loop governance** (4-item approval checklist and append-only audit trail) and multi-format exportable reporting.
+
+---
+
+## 6. Key Features
+
+- **Multi-Page Streamlit Dashboard:** Investigation Workspace, Case History, How It Works, Level 2 Response Planning, and Reports & Exports.
+- **Validated Signal Intake:** Synthetic presets (`SYN-SIG-POOL`, `SYN-SIG-MAINT`, `SYN-SIG-SENSOR`, `SYN-SIG-DEPLOY`, `SYN-SIG-WEAK`, plus Level 2 scenarios) or manual asset/metric/ISO-8601 UTC timestamp entry.
+- **8-Step Traced Investigation Pipeline:** Intake, read-only evidence collection, masking, anomaly check, hypothesis scoring, optional Gemini review, report assembly, and case storage.
+- **Causal Chain & Timeline Builder:** Every causal link cites retrieved evidence IDs; ruled-out hypotheses and confidence caps are explicitly reported.
+- **Sensitive Data Masking (`nexus/masking.py`):** Redacts secrets, emails, phone numbers, and personal names.
+- **Defense-in-Depth Read-Only Guarantees:** SQLite URI `mode=ro`, SQLite authorizer blocking writes, `SELECT`-only/single-statement guard, and `CaseLog` write isolation.
+- **Level 2 Response & Approval Workflow:** Deterministic recommendations, risk matrix (`High >= 9`, `Medium >= 6`, else `Low`, or `UNKNOWN` without supporting evidence), validation/rollback plans, and append-only audit logs.
+- **Exports:** JSON, Markdown (`.md`), plain text (`.txt`), and PDF (with `DejaVu Sans` / `NEXUS_PDF_FONT` support where configured).
+
+---
+
+## 7. Unique Selling Points (USP)
+
+- **No Scenario Catalogue / No Preset Leakage:** Preset IDs are not passed to the reasoner; verdicts emerge from hypothesis scoring over retrieved evidence.
+- **Cryptographically/ID-Checked AI Grounding:** Gemini narratives and Level 2 recommendations are discarded if any cited evidence ID was not actually retrieved.
+- **Hardened Read-Only Evidence Layer:** Enforced at the SQLite URI, authorizer callback, and repository query-guard layers.
+- **Honest Epistemic Boundaries:** Confidence is capped at `0.92` due to fixed retrieval windows, and Level 2 planning is strictly advisory (no auto-execution).
+
+---
+
+## 8. System Architecture
+
+- **Presentation / Entrypoints:** `app.py` (Streamlit UI), `asgi.py` (`st.App("app.py")` for Vercel/Uvicorn), `.streamlit/config.toml`, `vercel.json`, `pyproject.toml`.
+- **Core Agent & Reasoning:** `nexus/agent.py` (`InvestigationAgent`), `nexus/reasoning.py` (hypothesis scoring, severity, confidence), `nexus/masking.py` (PII/secret redaction).
+- **AI Review Adapter:** `nexus/gemini.py` (optional `google-genai` review with strict evidence-ID verification and disagreement confidence penalty of `-0.10`).
+- **Persistence & Reporting:** `nexus/db.py` (`EvidenceRepository` read-only, `CaseLog`, Level 2 tables/approval audit), `nexus/report.py` (timelines, Markdown/text/PDF rendering), `nexus/seed.py` (synthetic DB builder), `nexus/config.py` (`.env` loader).
+- **Research Dataset Store:** `datasets/` (NAB public dataset assets kept separate from the synthetic investigation engine).
+
+---
+
+## 9. Workflow Diagram (Mermaid)
+
+```mermaid
+flowchart TD
+    A[Signal Input: Preset or Manual UTC] --> B[1. Intake & Validation]
+    B --> C[2. Read-Only Evidence Collection\nmode=ro + Authorizer + SELECT Guard]
+    C --> D[3. Sensitive Data Masking\nSecrets, Emails, Phones, Names]
+    D --> E[4. Anomaly Check vs Baseline]
+    E --> F[5. Generic Hypothesis Scoring\nIncident / False Alarm / Inconclusive]
+    F --> G{GEMINI_API_KEY Set?}
+    G -- No --> I[7. Report Assembly & Trace]
+    G -- Yes --> H[6. Gemini Advisory Review\nVerify Evidence IDs; -0.10 if Disagree]
+    H --> I
+    I --> J[8. CaseLog Insert: investigation_cases]
+    J --> K[Level 2 Response Planning\nRisk Matrix, Rollback, Validation]
+    K --> L{4-Item Checklist Complete?}
+    L -- Yes --> M[Append-Only Approval & Audit Log]
+    M --> N[Exports: JSON, MD, TXT, PDF]
+```
+
+---
+
+## 10. Technology Stack
+
+| Layer | Technology | Role in NEXUS AI |
+| :--- | :--- | :--- |
+| Language | Python 3.10+ (tested on 3.13; pinned 3.12 on Vercel) | Core agent, reasoning, masking, DB, and reporting |
+| UI & Serving | Streamlit + ASGI (`asgi.py` / Uvicorn) | Interactive dashboard and WebSocket streaming |
+| Data Processing | `pandas` | Evidence, timeline, and case-history tables |
+| Storage | SQLite (`sqlite3`) | Read-only evidence store (`mode=ro`), case log, Level 2 tables |
+| LLM Integration | Google Gemini (`google-genai`) | Optional advisory review of masked evidence |
+| Configuration | `python-dotenv` | Loads environment settings from `.env` |
+| Testing | `pytest` + Streamlit `AppTest` | Engine, read-only, masking, fallback, and UI tests |
+| Deployment | Vercel Python Runtime | Serverless ASGI deployment (`vercel.json`, `pyproject.toml`) |
+
+---
+
+## 11. Module-wise Explanation
+
+| Module / Path | Responsibility |
+| :--- | :--- |
+| `app.py` | Multi-page Streamlit dashboard (Investigate, Case history, How it works, Level 2 planning, exports). |
+| `asgi.py` | Official Streamlit ASGI wrapper (`st.App("app.py")`) for Vercel and `uvicorn`. |
+| `nexus/agent.py` | Orchestrates `InvestigationAgent.investigate(signal)` across 8 traced steps. |
+| `nexus/reasoning.py` | Scores 6 generic hypotheses (planned maintenance, telemetry nuisance, resource exhaustion, upstream dependency, recent change, local component fault), severity, and confidence. |
+| `nexus/masking.py` | Redacts secrets, emails, phone numbers, and personal names before reasoning, storage, display, or LLM calls. |
+| `nexus/db.py` | Enforces read-only `EvidenceRepository`, `CaseLog` write isolation, and Level 2 schema/audit persistence. |
+| `nexus/gemini.py` | Calls Gemini when configured; validates cited evidence IDs; falls back cleanly to local engine results. |
+| `nexus/report.py` | Builds incident timelines and renders Markdown, text, JSON-compatible structures, and PDF exports. |
+| `nexus/seed.py` | Builds/populates the synthetic demo SQLite database and ensures Level 2 scenarios exist. |
+| `nexus/config.py` | Reads configuration from environment variables / `.env`. |
+
+---
+
+## 12. Latest Level 1, Level 2, and Level 3 Implementations
+
+- **Level 1 (Implemented):** End-to-end read-only investigation pipeline, masking, causal chains, SQLite case logging, JSON/MD/TXT exports, and synthetic presets (`SYN-SIG-POOL`, `SYN-SIG-MAINT`, `SYN-SIG-SENSOR`, `SYN-SIG-DEPLOY`, `SYN-SIG-WEAK`).
+- **Level 2 (Implemented):** Advisory response planning with deterministic recommendations, rule-based risk scoring, validation/rollback plans, PDF export, append-only approval/audit records (4 checklist items required), and expanded synthetic scenarios (`SYN-SIG-INGEST`, `SYN-SIG-LATENCY`, `SYN-SIG-STORAGE`, `SYN-SIG-MEMORY`, `SYN-SIG-ETL`, `SYN-SIG-DEPEND`).
+- **Level 3 (Not Yet Implemented / Planned):** Autonomous remediation execution, live production connectors, and direct NAB time-series ingestion into `InvestigationAgent` are **not** part of the current implementation.
+
+---
+
+## 13. AI/ML Integration
+
+- **Role:** Optional, advisory analyst review via `google-genai` (defaulting to local deterministic evidence reasoning when unconfigured or on API failure).
+- **Guardrails:**
+  - Receives **masked** evidence and the engine's diagnosis.
+  - Narrative/recommendations are accepted **only** if every cited evidence ID is present in the retrieved set.
+  - Disagreement between Gemini and the local engine reduces confidence by `0.10`.
+  - Cannot inject new ground-truth evidence or bypass read-only database controls.
+
+---
+
+## 14. Dataset Sources and Data Classification
+
+| Dataset / Source | Classification | Location / Usage | Notes |
+| :--- | :--- | :--- | :--- |
+| Synthetic Operational Evidence & Scenarios | **Synthetic Demo Data** (Not real production data) | `nexus/seed.py`, SQLite DB (`data/nexus_synthetic.db` or `/tmp/nexus_synthetic.db`) | Powers Level 1 presets and Level 2 scenarios (`SYN-SIG-POOL`, `SYN-SIG-INGEST`, etc.). |
+| Numenta Anomaly Benchmark (NAB) EC2 Request Latency | **Real Public Dataset** | `datasets/nab_ec2_request_latency.csv`, `datasets/nab_labels.json`, `datasets/NAB_LICENSE.txt` | Maintained separately for anomaly research; **not yet wired** into `InvestigationAgent`. |
+
+---
+
+## 15. Project Folder Structure
+
+```text
+nexus-ai/
+├── .github/workflows/          # CI / automation workflows
+├── .streamlit/                 # Streamlit theme/config (config.toml)
+├── data/                       # Auto-created SQLite DB path (local)
+├── datasets/                   # Public NAB dataset, labels, license, README
+├── nexus/                      # Core package (agent, reasoning, db, masking, gemini, report, seed, config)
+├── tests/                      # pytest + Streamlit AppTest suite
+├── app.py                      # Streamlit dashboard entrypoint
+├── asgi.py                     # ASGI entrypoint for Vercel / uvicorn
+├── pyproject.toml              # Packaging & Vercel ASGI config
+├── vercel.json                 # Python runtime configuration
+├── requirements.txt            # Python dependencies
+├── packages.txt                # System packages (e.g., DejaVu Sans on supported hosts)
+├── .env.example                # Environment variable template
+├── AI_USAGE.md                 # AI usage notes
+├── MODEL_PROMPT_SEED.md        # Prompt seed documentation
+├── NEXUS_AI_Level_2_Design_Document.pdf
+├── NX-57CEAA2BA3-approval.json / .pdf
+└── reasoning_trace.md
+```
+
+---
+
+## 16. Installation and Setup Instructions
+
+### Local (Windows PowerShell)
+
+```powershell
+git clone [https://github.com/Deepalakshmi-25205033/nexus-ai.git](https://github.com/Deepalakshmi-25205033/nexus-ai.git)
+cd nexus-ai
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-Copy-Item .env.example .env   # only if you do not already have a .env; then add your Gemini key (optional)
-python -m nexus.seed          # optional: (re)build the synthetic database; the app also creates it if missing
+Copy-Item .env.example .env
+python -m nexus.seed
 streamlit run app.py
+```
 
-Open http://localhost:8501. If PowerShell blocks activation, run
-"Set-ExecutionPolicy -Scope CurrentUser RemoteSigned" once, or use Command Prompt with ".venv\Scripts\activate.bat".
+### ASGI / Production-Style Local Run
 
-Run the tests:
-
-python -m pytest -v
-
-Deploy on Vercel
-
-The dashboard runs on Vercel's Python runtime as an ASGI application. No separate frontend exists:
-Streamlit serves its own UI and talks to the Python process over a WebSocket ("/_stcore/stream").
-
-File| Role
-"asgi.py"| Entry point. "app = st.App("app.py")" is Streamlit's official ASGI app and runs the unchanged "app.py" dashboard
-"pyproject.toml"| Dependencies plus "[tool.vercel] entrypoint = "asgi:app""
-"vercel.json"| ""framework": "python"" so Vercel builds a Python function instead of a static site
-".python-version"| Pins Python 3.12
-
-Steps:
-
-1. In Vercel, import "alfaiqas69-cmd/NEXUS-AI". Leave Framework Preset, Root Directory, and Build/Output commands at their defaults; "vercel.json" sets the framework.
-2. In Settings → Environment Variables add:
-   - "VERCEL_SUPPORT_LARGE_FUNCTIONS" = "1" (Streamlit + pandas + pyarrow is about 400 MB, above the standard function size).
-   - "GEMINI_API_KEY" = your key (optional; without it the local evidence engine is used).
-   - "GEMINI_MODEL" = "gemini-3.5-flash-lite" (optional).
-3. Make sure Settings → Functions → Fluid Compute is enabled (default for new projects); WebSockets require it.
-4. Redeploy.
-
-On Vercel the synthetic SQLite database is created automatically at "/tmp/nexus_synthetic.db", because the
-deployment filesystem is read-only. "/tmp" is per instance and temporary, so case history resets when an
-instance is recycled, and a WebSocket session ends at the function's maximum duration (300 s on Hobby);
-the page reconnects and you re-run the investigation. Use a persistent host (e.g. Streamlit Community
-Cloud, Render, or a VM) if you need durable case history.
-
-Production-style local run of the same ASGI entry point:
-
+```bash
 uvicorn asgi:app --port 8501
+```
 
-Demo signals (synthetic)
+---
 
-Preset| Asset / metric| What the evidence engine finds
-SYN-SIG-POOL| SCAN-14 "scan_failure_rate"| Incident, high, data_store – DB-01 connection pool exhaustion propagating via WMS-API
-SYN-SIG-MAINT| CONV-12 "throughput_packages"| False alarm – inside a planned maintenance window
-SYN-SIG-SENSOR| TEMP-07 "dock_temperature_c"| False alarm – stuck sensor while dock throughput stays normal
-SYN-SIG-DEPLOY| WMS-API "api_error_rate"| Incident, high, application – errors follow a recent deploy
-SYN-SIG-WEAK| EDGE-NET "packet_loss_ratio"| Inconclusive – not enough evidence for any hypothesis
+## 17. Environment Variable Configuration
 
-These outcomes are produced by the generic scoring rules from the stored records; they are not hard-coded.
-You can also enter a manual signal for any asset and time.
+Create `.env` from `.env.example` (never commit secrets or real API keys):
 
-Limitations
+| Variable | Required | Purpose |
+| :--- | :--- | :--- |
+| `GEMINI_API_KEY` | Optional | Enables Gemini advisory review; empty uses local engine fallback. |
+| `GEMINI_MODEL` | Optional | Model identifier (e.g., `gemini-3.5-flash-lite` as documented in repo). |
+| `NEXUS_DB_PATH` | Optional | Custom SQLite path (defaults to `data/nexus_synthetic.db` locally; `/tmp` on Vercel). |
+| `NEXUS_PDF_FONT` | Optional | Custom font path for PDF exports (falls back to `DejaVu Sans` if available). |
+| `VERCEL_SUPPORT_LARGE_FUNCTIONS` | Vercel only | Set to `1` to accommodate Streamlit/pandas/pyarrow bundle size. |
 
-- The investigation workflow currently uses synthetic evidence data. The real public NAB dataset is included separately for anomaly detection research and evaluation but is not yet integrated into the investigation engine. The evidence window and dependency scope are fixed.
-- Confidence is capped at 0.92 because records outside the retrieved window are not examined.
-- Gemini output is advisory: it can lower confidence and add a narrative, but cannot introduce evidence.
+---
 
-Level 2: response planning
+## 18. Live Demo Link
 
-After an investigation, the dashboard shows recommendations, rule-based risk, impact, validation, rollback and a human approval record, with Markdown, JSON and PDF downloads. Planning is deterministic and advisory; nothing is executed.
+- **Deployed Application:** [https://nexus-ai-jagd.vercel.app/](https://nexus-ai-jagd.vercel.app/)
+- **Deployment Notes:** Runs on Vercel's serverless Python ASGI runtime with ephemeral `/tmp` storage (case history resets on instance recycling) and WebSocket session limits (e.g., 300 s on Hobby). Use a persistent VM/host for durable case history.
 
-Synthetic scenarios added for Level 2
+---
 
-SYNTHETIC DEMO DATA — NOT REAL PRODUCTION DATA
+## 19. Application Screenshots
 
-Database connection failure uses "SYN-SIG-POOL". The other required scenarios are "SYN-SIG-INGEST" (ingestion delay), "SYN-SIG-LATENCY" (API latency), "SYN-SIG-STORAGE" (cloud storage access), "SYN-SIG-MEMORY" (high memory), "SYN-SIG-ETL" (ETL job failure) and "SYN-SIG-DEPEND" (service dependency). Existing databases gain them at startup.
+Add captured UI screenshots under a `docs/` or `assets/` folder and link them here (exact screen captures were not fetched from the live app during documentation generation):
 
-Dashboard pages and reports
+- `Investigation Workspace` — Signal intake, trace steps, causal chain, and confidence summary.
+- `Level 2 Response Planning` — Risk matrix, validation/rollback plan, and 4-item approval gate.
+- `Case History & Exports` — Stored investigations and JSON/MD/TXT/PDF downloads.
 
-Pick a page in the sidebar. Run a case in the Investigation Workspace, then choose it on any other page. Each page downloads its own Markdown, JSON and PDF report; Reports and Exports includes the complete approval package. Gemini recommendations need "GEMINI_API_KEY" and are rejected unless every item cites retrieved evidence. The risk matrix is a rule-based rating, not a measured probability.
+---
 
-Persistence, approval and risk rules
+## 20. Testing and Validation
 
-Level 2 tables are added at startup without altering Level 1 data. Approval is refused unless all four checklist items are recorded; decisions and audit entries are append-only. Reviewer names are self-declared, not authenticated. Risk = disruption + data + uncertainty + severity (High >= 9, Medium >= 6, else Low; UNKNOWN without supporting evidence). PDFs use DejaVu Sans when installed ("packages.txt" installs it on Streamlit Community Cloud) or the font in "NEXUS_PDF_FONT".
+```bash
+python -m pytest -v
+```
+
+Repository test coverage (`tests/`) targets:
+
+- Evidence-driven hypothesis scoring (verifying evidence changes verdicts rather than preset IDs).
+- Read-only enforcement (`mode=ro`, SQLite authorizer, query guards, `CaseLog` isolation).
+- PII and secret masking prior to reasoning/storage/LLM review.
+- Gemini fallback and evidence-ID rejection behavior.
+- Dashboard rendering via Streamlit `AppTest`.
+
+---
+
+## 21. Real-World Applications
+
+- **Warehouse & Logistics Automation:** Diagnosing scanner failure spikes (`SCAN-14`), conveyor maintenance windows (`CONV-12`), or stuck dock sensors (`TEMP-07`).
+- **Cloud & API Operations:** Correlating API error/latency regressions with recent deploys or upstream database pool exhaustion.
+- **Data Engineering & ETL Governance:** Triaging ingestion delays, ETL job failures, storage access errors, and memory pressure with auditable sign-off.
+
+---
+
+## 22. Future Enhancements
+
+- Integrate the public **NAB** dataset into an evaluation harness / adapter mode for real time-series benchmarking.
+- Add authenticated identity/RBAC for reviewers instead of self-declared reviewer names.
+- Support configurable retrieval windows and external persistent storage backends for serverless deployments.
+- Add automated regression benchmarks comparing local engine vs. Gemini-reviewed narratives.
+
+---
+
+## 23. Team and Credits
+
+- **Author / Maintainer:** `Deepalakshmi-25205033` (`nexus-ai` repository).
+- **Public Dataset Credit:** Numenta Anomaly Benchmark (NAB) — see `datasets/NAB_LICENSE.txt` and `datasets/README.md`.
+- **Third-Party Notices:** See `THIRD_PARTY_NOTICES.md`.
+
+---
+
+## 24. Conclusion
+
+NEXUS AI demonstrates how hackathon and enterprise AI systems can pair **fast, interactive triage** with **strict engineering guardrails**: read-only evidence access, PII/secret redaction, evidence-checked LLM review, honest confidence limits, and append-only human approval workflows.
