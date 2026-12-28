@@ -117,9 +117,19 @@ def show_page(page, settings):
 
     cases = _cases(settings)
 
-    if not cases:
-        st.info("No case yet. Run one in the Investigation Workspace.")
-        return
+   if not cases:
+    st.info("No saved cases available.")
+
+    st.subheader("Dashboard Preview")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Stored Cases", 0)
+    col2.metric("Available Reports", 0)
+    col3.metric("Pending Reviews", 0)
+
+    st.caption("Waiting for a saved case.")
+    return
 
     case_id = st.selectbox("Case", list(cases), key="case")
     report = cases[case_id]
