@@ -114,16 +114,16 @@ def show_page(page, settings):
             "Lookback minutes": settings.evidence_lookback_minutes,
         })
 
-  cases = _cases(settings)
+    cases = _cases(settings)
 
     if not cases:
         st.info("No case yet. Run one in the Investigation Workspace.")
         return
+
     case_id = st.selectbox("Case", list(cases), key="case")
     report = cases[case_id]
     plan = build_plan(report)
     log = ApprovalLog(settings.db_path)
-
     plan["package_version"] = package_version(
         report,
         plan,
